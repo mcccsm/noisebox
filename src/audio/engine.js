@@ -212,6 +212,7 @@ export class AudioEngine {
 
     this._workletReady = false;
     this._lfoTime = 0;
+    this._rebuildGen = 0; // guards async mic setup against stale callbacks
   }
 
   async init() {
@@ -250,6 +251,7 @@ export class AudioEngine {
   // ─── FULL REBUILD ──────────────────────────────────────────
   rebuild() {
     if (!this._workletReady) return;
+    this._rebuildGen++;
     const state = getState();
 
     // Tear down old nodes
@@ -361,20 +363,31 @@ export class AudioEngine {
 
     } else if (src.type === 'mic') {
       // Mic input — request permission and connect
-      // Mic connects to gain (for optional monitor) AND directly to analyser (for visuals)
+      const gen = this._rebuildGen;
+      gain.connect(panner);
+      this.sourceNodes.set(src.id, { type: 'mic-pending', gain, panner });
       navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+        // Guard: if rebuild happened since we started, this callback is stale
+        if (this._rebuildGen !== gen) {
+          stream.getTracks().forEach(t => t.stop());
+          return;
+        }
         const micNode = ctx.createMediaStreamSource(stream);
+        // Monitor path (volume-controlled): micNode → gain → panner → chain
         micNode.connect(gain);
-        gain.connect(panner);
-        // Direct path to analyser so visuals react even with volume=0
+        // Direct analyser path so visuals react even at volume=0
         if (this.analyser) micNode.connect(this.analyser);
         this.sourceNodes.set(src.id, { type: 'mic', node: micNode, stream, gain, panner });
         this._reconnect();
-      }).catch(() => {
-        console.warn('Mic access denied');
+      }).catch((err) => {
+        console.warn('Mic access denied:', err);
+        // Show visible feedback
+        const msg = document.createElement('div');
+        msg.textContent = 'MIC ACCESS DENIED';
+        msg.style.cssText = 'position:fixed;top:60px;left:50%;transform:translateX(-50%);color:#f88;font-family:monospace;font-size:13px;background:rgba(255,50,50,0.1);border:1px solid rgba(255,50,50,0.3);padding:8px 16px;border-radius:4px;z-index:100;pointer-events:none';
+        document.body.appendChild(msg);
+        setTimeout(() => msg.remove(), 3000);
       });
-      // Set placeholder so reconnect doesn't fail
-      this.sourceNodes.set(src.id, { type: 'mic-pending', gain, panner });
     }
   }
 
