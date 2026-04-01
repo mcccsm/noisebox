@@ -289,8 +289,8 @@ export class AudioEngine {
       try { n.panner.disconnect(); } catch(e) {}
     });
 
-    // Disconnect effect chain
-    effectChain.forEach(n => {
+    // Disconnect ALL effect outputs (including disabled ones from previous wiring)
+    this.effectNodes.forEach(n => {
       try { n.output.disconnect(); } catch(e) {}
     });
 
@@ -681,7 +681,13 @@ export class AudioEngine {
     if (!this._workletReady) return;
     const n = this.sourceNodes.get(id);
     if (!n) return;
-    if (params.volume != null) rampTo(n.gain.gain, params.volume, this.ctx);
+    if (params.volume != null) {
+      const state = getState();
+      const src = state.sources.find(s => s.id === id);
+      const hasSolo = state.sources.some(s => s.solo);
+      const audible = src ? (src.mute ? false : (hasSolo ? src.solo : true)) : true;
+      rampTo(n.gain.gain, audible ? params.volume : 0, this.ctx);
+    }
     if (params.pan != null) rampTo(n.panner.pan, params.pan, this.ctx);
     if (n.type === 'osc' && params.frequency != null) expRampTo(n.node.frequency, params.frequency, this.ctx);
     if (n.type === 'osc' && params.detune != null) rampTo(n.node.detune, params.detune, this.ctx);

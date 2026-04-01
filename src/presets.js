@@ -208,7 +208,7 @@ function restoreIds(obj) {
   if (obj && typeof obj === 'object') {
     const out = { ...obj };
     // Add id to objects that look like sources/effects/lfos
-    if ('type' in out && ('volume' in out || 'enabled' in out || 'shape' in out)) {
+    if (('type' in out && ('volume' in out || 'enabled' in out)) || ('shape' in out && 'rate' in out)) {
       out.id = createId();
     }
     for (const k of Object.keys(out)) {

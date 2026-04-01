@@ -461,8 +461,7 @@ export class UI {
       title: 'Close this panel',
       onClick: () => {
         track('close-panel');
-        setState(s => ({ ui: { ...s.ui, panelVisible: false, selectedNode: null } }));
-        this.panelEl.classList.remove('visible');
+        this._closePanel();
         this._renderSidebar();
       },
     }, '\u2715');
@@ -472,20 +471,26 @@ export class UI {
 
     if (type === 'source') {
       const idx = state.sources.findIndex(s => s.id === id);
-      if (idx === -1) return;
+      if (idx === -1) { this._closePanel(); return; }
       const src = state.sources[idx];
       this._renderSourcePanel(src, idx);
     } else if (type === 'effect') {
       const idx = state.effects.findIndex(f => f.id === id);
-      if (idx === -1) return;
+      if (idx === -1) { this._closePanel(); return; }
       const fx = state.effects[idx];
       this._renderEffectPanel(fx, idx);
     } else if (type === 'lfo') {
       const idx = state.lfos.findIndex(l => l.id === id);
-      if (idx === -1) return;
+      if (idx === -1) { this._closePanel(); return; }
       const lfo = state.lfos[idx];
       this._renderLFOPanel(lfo, idx);
     }
+  }
+
+  _closePanel() {
+    setState(s => ({ ui: { ...s.ui, panelVisible: false, selectedNode: null } }));
+    this.panelEl.innerHTML = '';
+    this.panelEl.classList.remove('visible');
   }
 
   _renderSourcePanel(src, idx) {
@@ -800,6 +805,7 @@ export class UI {
     });
     this.audio.rebuild();
     this._renderSidebar();
+    this._renderPanel();
   }
 
   _toggleEffect(idx) {
@@ -824,6 +830,7 @@ export class UI {
     });
     this.audio.rebuild();
     this._renderSidebar();
+    this._renderPanel();
   }
 
   _addEffect(type = null) {
@@ -852,20 +859,26 @@ export class UI {
   _showEffectPicker() {
     const sel = el('select', { className: 'rack-add-btn', style: 'width:100%;margin-top:5px' });
     sel.appendChild(el('option', { value: '' }, '-- Choose Effect --'));
-    const effectTooltips = {};
     EFFECT_TYPES.forEach(t => {
       const o = el('option', { value: t }, t.toUpperCase());
-      effectTooltips[t] = tip(t);
       o.title = tip(t);
       sel.appendChild(o);
     });
     sel.addEventListener('change', () => {
       if (sel.value) this._addEffect(sel.value);
     });
-    // Replace the add button temporarily
-    const section = this.sidebarEl.querySelectorAll('.section-body')[1];
-    if (section) section.appendChild(sel);
-    sel.focus();
+    // Find the effects section body by looking for the header with "EFFECTS"
+    const headers = this.sidebarEl.querySelectorAll('.section-header');
+    for (const h of headers) {
+      if (h.textContent.includes('EFFECTS')) {
+        const body = h.nextElementSibling;
+        if (body && body.classList.contains('section-body')) {
+          body.appendChild(sel);
+          sel.focus();
+          return;
+        }
+      }
+    }
   }
 
   _updateEffectParams(idx, paramUpdates) {
@@ -905,6 +918,7 @@ export class UI {
       return { lfos };
     });
     this._renderSidebar();
+    this._renderPanel();
   }
 
   _updateLFO(idx, updates) {
