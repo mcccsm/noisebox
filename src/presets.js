@@ -187,3 +187,55 @@ export function deleteUserPreset(index) {
   saved.splice(index, 1);
   localStorage.setItem('noisebox_presets', JSON.stringify(saved));
 }
+
+// ─── URL SHARE ────────────────────────────────────────────────
+// Strip IDs (they get regenerated) and compact the JSON
+function stripIds(obj) {
+  if (Array.isArray(obj)) return obj.map(stripIds);
+  if (obj && typeof obj === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === 'id') continue;
+      out[k] = stripIds(v);
+    }
+    return out;
+  }
+  return obj;
+}
+
+function restoreIds(obj) {
+  if (Array.isArray(obj)) return obj.map(restoreIds);
+  if (obj && typeof obj === 'object') {
+    const out = { ...obj };
+    // Add id to objects that look like sources/effects/lfos
+    if ('type' in out && ('volume' in out || 'enabled' in out || 'shape' in out)) {
+      out.id = createId();
+    }
+    for (const k of Object.keys(out)) {
+      out[k] = restoreIds(out[k]);
+    }
+    return out;
+  }
+  return obj;
+}
+
+export function stateToURL(stateSlice) {
+  const stripped = stripIds(stateSlice);
+  const json = JSON.stringify(stripped);
+  const compressed = btoa(encodeURIComponent(json));
+  return `${window.location.origin}${window.location.pathname}#p=${compressed}`;
+}
+
+export function loadFromURL() {
+  const hash = window.location.hash;
+  if (!hash.startsWith('#p=')) return null;
+  try {
+    const compressed = hash.slice(3);
+    const json = decodeURIComponent(atob(compressed));
+    const data = JSON.parse(json);
+    return restoreIds(data);
+  } catch (e) {
+    console.warn('Failed to load shared preset from URL', e);
+    return null;
+  }
+}

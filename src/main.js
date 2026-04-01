@@ -19,3 +19,4 @@ const ui = new UI(audio, visual);
 // Start
 visual.start();
 ui.init();
+ui.loadFromURLIfPresent();

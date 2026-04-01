@@ -358,11 +358,26 @@ export class AudioEngine {
       oscL.start();
       oscR.start();
       this.sourceNodes.set(src.id, { type: 'binaural', oscL, oscR, merger: mergerNode, gain, panner });
+
+    } else if (src.type === 'mic') {
+      // Mic input — request permission and connect
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+        const micNode = ctx.createMediaStreamSource(stream);
+        micNode.connect(gain);
+        gain.connect(panner);
+        this.sourceNodes.set(src.id, { type: 'mic', node: micNode, stream, gain, panner });
+        this._reconnect();
+      }).catch(() => {
+        console.warn('Mic access denied');
+      });
+      // Set placeholder so reconnect doesn't fail
+      this.sourceNodes.set(src.id, { type: 'mic-pending', gain, panner });
     }
   }
 
   _destroySourceNode(n) {
     try {
+      if (n.stream) n.stream.getTracks().forEach(t => t.stop());
       if (n.node) { n.node.disconnect(); if (n.node.stop) n.node.stop(); }
       if (n.dc) n.dc.disconnect();
       if (n.oscL) { n.oscL.disconnect(); n.oscL.stop(); }

@@ -1,10 +1,10 @@
 import { getState, setState, createId } from '../state.js';
-import { FACTORY_PRESETS, savePreset, loadUserPresets, deleteUserPreset } from '../presets.js';
+import { FACTORY_PRESETS, savePreset, loadUserPresets, deleteUserPreset, stateToURL, loadFromURL } from '../presets.js';
 import { MODE_NAMES } from '../visual/engine.js';
 
 const NOISE_TYPES = ['white', 'pink', 'brown', 'blue', 'violet', 'grey'];
 const OSC_TYPES = ['sine', 'square', 'sawtooth', 'triangle'];
-const ALL_SOURCE_TYPES = [...NOISE_TYPES, ...OSC_TYPES, 'binaural'];
+const ALL_SOURCE_TYPES = [...NOISE_TYPES, ...OSC_TYPES, 'binaural', 'mic'];
 const EFFECT_TYPES = ['eq', 'reverb', 'delay', 'compressor', 'distortion', 'chorus', 'bitcrusher'];
 const LFO_SHAPES = ['sine', 'triangle', 'saw', 'square', 'random'];
 
@@ -123,6 +123,9 @@ export class UI {
     // Save preset
     const saveBtn = el('button', { className: 'tb-btn', onClick: () => this._savePreset() }, '\u2B73 Save');
 
+    // Share URL
+    const shareBtn = el('button', { className: 'tb-btn', onClick: () => this._shareURL() }, '\u2197 Share');
+
     this.toolbarEl.append(
       playBtn,
       el('div', { className: 'tb-sep' }),
@@ -132,6 +135,7 @@ export class UI {
       el('div', { className: 'tb-sep' }),
       sideBtn,
       saveBtn,
+      shareBtn,
     );
   }
 
@@ -706,6 +710,41 @@ export class UI {
       visual: state.visual,
     });
     this._renderToolbar();
+  }
+
+  _shareURL() {
+    const state = getState();
+    const url = stateToURL({
+      sources: state.sources,
+      effects: state.effects,
+      lfos: state.lfos,
+      modulations: state.modulations,
+      visual: state.visual,
+      masterVolume: state.masterVolume,
+    });
+    navigator.clipboard.writeText(url).then(() => {
+      // Brief visual feedback
+      const btn = this.toolbarEl.querySelector('.tb-btn:last-child');
+      if (btn) { btn.textContent = '\u2713 Copied!'; setTimeout(() => { btn.textContent = '\u2197 Share'; }, 1500); }
+    }).catch(() => {
+      prompt('Share URL:', url);
+    });
+  }
+
+  loadFromURLIfPresent() {
+    const data = loadFromURL();
+    if (!data) return;
+    setState(s => ({
+      ...data,
+      playing: s.playing,
+      ui: s.ui,
+    }));
+    if (data.visual?.fontSize) this.visual.setFontSize(data.visual.fontSize);
+    if (this.audio.ready) this.audio.rebuild();
+    this._renderToolbar();
+    this._renderSidebar();
+    // Clear hash so refresh doesn't reload the shared preset
+    history.replaceState(null, '', window.location.pathname);
   }
 
   // ─── KEYBOARD ─────────────────────────────────────────────
