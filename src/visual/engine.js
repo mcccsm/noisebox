@@ -497,6 +497,15 @@ export class VisualEngine {
     if (!this._running) return;
     this._rafId = requestAnimationFrame((ts) => this._loop(ts));
 
+    const state = window.__noisebox_getState?.() || { visual: { mode: 'waves' } };
+
+    // Only render when audio is playing
+    if (!state.playing) {
+      this.ctx.fillStyle = 'rgb(10,10,10)';
+      this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      return;
+    }
+
     const t = (timestamp - this._startTime) / 1000;
     const dt = 1 / 60;
 
@@ -514,8 +523,6 @@ export class VisualEngine {
       centroid: this.audio.getSpectralCentroid(),
     };
 
-    // Get current state
-    const state = window.__noisebox_getState?.() || { visual: { mode: 'waves' } };
     const mode = state.visual.mode || 'waves';
     const paletteName = MODE_PALETTES[mode] || 'mono';
     const palette = PALETTES[paletteName] || PALETTES.mono;

@@ -243,6 +243,8 @@ export class AudioEngine {
     this.rebuild();
   }
 
+  get ready() { return this._workletReady; }
+
   // ─── FULL REBUILD ──────────────────────────────────────────
   rebuild() {
     if (!this._workletReady) return;
@@ -625,6 +627,7 @@ export class AudioEngine {
 
   // ─── PARAM UPDATES (called from UI) ────────────────────────
   updateSource(id, params) {
+    if (!this._workletReady) return;
     const n = this.sourceNodes.get(id);
     if (!n) return;
     if (params.volume != null) rampTo(n.gain.gain, params.volume, this.ctx);
@@ -644,6 +647,7 @@ export class AudioEngine {
   }
 
   updateEffect(id, params) {
+    if (!this._workletReady) return;
     const n = this.effectNodes.get(id);
     if (!n) return;
     if (params.wet != null) {
