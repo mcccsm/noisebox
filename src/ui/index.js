@@ -138,16 +138,22 @@ function el(tag, attrs = {}, children = []) {
   return e;
 }
 
+function fmtVal(v, step) {
+  if (Number.isInteger(step)) return String(v);
+  const dec = Math.max(1, Math.min(4, -Math.floor(Math.log10(step))));
+  return v.toFixed(dec);
+}
+
 function slider(label, value, min, max, step, onChange, tooltip) {
   const wrap = el('div', { className: 'ctrl-row' });
   const lbl = el('label', {}, label);
   if (tooltip) lbl.title = tooltip;
-  const val = el('span', { className: 'ctrl-val' }, String(typeof value === 'number' ? (Number.isInteger(step) ? value : value.toFixed(2)) : value));
+  const val = el('span', { className: 'ctrl-val' }, typeof value === 'number' ? fmtVal(value, step) : String(value));
   const inp = el('input', { type: 'range', min, max, step, value });
   if (tooltip) inp.title = tooltip;
   inp.addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
-    val.textContent = Number.isInteger(step) ? String(v) : v.toFixed(2);
+    val.textContent = fmtVal(v, step);
     onChange(v);
   });
   wrap.append(lbl, val, inp);
@@ -890,6 +896,7 @@ export class UI {
   }
 
   _updateBand(fxIdx, bandIdx, key, value) {
+    const fxId = getState().effects[fxIdx].id;
     setState(s => {
       const effects = [...s.effects];
       const fx = { ...effects[fxIdx] };
@@ -899,7 +906,11 @@ export class UI {
       effects[fxIdx] = fx;
       return { effects };
     });
-    this.audio.rebuild();
+    if (key === 'type') {
+      this.audio.rebuild(); // filter type change needs new node
+    } else {
+      this.audio.updateEQBand(fxId, bandIdx, { [key]: value });
+    }
   }
 
   _addLFO() {

@@ -661,6 +661,18 @@ export class AudioEngine {
     }
   }
 
+  // ─── EQ BAND UPDATE (lightweight, no rebuild) ──────────────
+  updateEQBand(effectId, bandIdx, params) {
+    if (!this._workletReady) return;
+    const n = this.effectNodes.get(effectId);
+    if (!n || n.type !== 'eq' || !n.bands[bandIdx]) return;
+    const band = n.bands[bandIdx];
+    if (params.frequency != null) expRampTo(band.frequency, params.frequency, this.ctx);
+    if (params.Q != null) rampTo(band.Q, params.Q, this.ctx);
+    if (params.gain != null) rampTo(band.gain, params.gain, this.ctx);
+    if (params.type != null) band.type = params.type;
+  }
+
   // ─── ROUTING UPDATE (lightweight, no rebuild) ──────────────
   updateRouting() {
     if (!this._workletReady) return;
