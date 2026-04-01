@@ -235,8 +235,8 @@ export class AudioEngine {
     this.masterGain.gain.value = getState().masterVolume;
 
     this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 32768;
-    this.analyser.smoothingTimeConstant = 0.4;
+    this.analyser.fftSize = 16384;
+    this.analyser.smoothingTimeConstant = 0.7;
     this.analyser.minDecibels = -100;
     this.analyser.maxDecibels = -10;
     this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
