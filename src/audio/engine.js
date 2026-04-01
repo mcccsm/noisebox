@@ -242,8 +242,8 @@ export class AudioEngine {
     this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
     this.timeData = new Uint8Array(this.analyser.fftSize);
 
-    this.masterGain.connect(this.analyser);
-    this.analyser.connect(this.ctx.destination);
+    this.masterGain.connect(this.analyser);      // for visual analysis (dead-end)
+    this.masterGain.connect(this.ctx.destination); // for audio output
 
     this._workletReady = true;
     this.rebuild();
@@ -303,6 +303,7 @@ export class AudioEngine {
       if (!n) continue;
       const audible = src.mute ? false : (hasSolo ? src.solo : true);
       n.gain.gain.value = audible ? src.volume : 0;
+      if (n.micAnalyserGain) n.micAnalyserGain.gain.value = audible ? 1 : 0;
       n.panner.pan.value = src.pan;
       n.panner.connect(chainInput);
     }
@@ -368,7 +369,11 @@ export class AudioEngine {
       // Mic input — request permission and connect
       const gen = this._rebuildGen;
       gain.connect(panner);
-      this.sourceNodes.set(src.id, { type: 'mic-pending', gain, panner });
+      // Dedicated gain for analyser path — controlled by mute/solo, independent of volume
+      const micAnalyserGain = ctx.createGain();
+      micAnalyserGain.gain.value = 1;
+      if (this.analyser) micAnalyserGain.connect(this.analyser);
+      this.sourceNodes.set(src.id, { type: 'mic-pending', gain, panner, micAnalyserGain });
       navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
         // Guard: if rebuild happened since we started, this callback is stale
         if (this._rebuildGen !== gen) {
@@ -376,11 +381,11 @@ export class AudioEngine {
           return;
         }
         const micNode = ctx.createMediaStreamSource(stream);
-        // Monitor path (volume-controlled): micNode → gain → panner → chain
+        // Monitor path (volume-controlled): micNode → gain → panner → chain → speakers
         micNode.connect(gain);
-        // Direct analyser path so visuals react even at volume=0
-        if (this.analyser) micNode.connect(this.analyser);
-        this.sourceNodes.set(src.id, { type: 'mic', node: micNode, stream, gain, panner });
+        // Analyser path (mute-controlled, no speakers): micNode → micAnalyserGain → analyser
+        micNode.connect(micAnalyserGain);
+        this.sourceNodes.set(src.id, { type: 'mic', node: micNode, stream, gain, panner, micAnalyserGain });
         this._reconnect();
       }).catch((err) => {
         console.warn('Mic access denied:', err);
@@ -404,6 +409,7 @@ export class AudioEngine {
       if (n.merger) n.merger.disconnect();
       if (n.gain) n.gain.disconnect();
       if (n.panner) n.panner.disconnect();
+      if (n.micAnalyserGain) n.micAnalyserGain.disconnect();
     } catch(e) {}
   }
 
@@ -683,6 +689,10 @@ export class AudioEngine {
       if (!n) continue;
       const audible = src.mute ? false : (hasSolo ? src.solo : true);
       rampTo(n.gain.gain, audible ? src.volume : 0, this.ctx);
+      // Mic analyser path: mute kills visuals too, but volume=0 keeps visuals alive
+      if (n.micAnalyserGain) {
+        rampTo(n.micAnalyserGain.gain, audible ? 1 : 0, this.ctx);
+      }
     }
     // Rewire effect chain to respect enabled flags
     this._reconnect();
