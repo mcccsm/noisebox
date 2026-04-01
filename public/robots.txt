@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://noisebox.rapidamente.online/sitemap.xml
+Sitemap: https://noisebox.cosimomiccol.is/sitemap.xml
