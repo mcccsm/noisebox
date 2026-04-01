@@ -120,6 +120,10 @@ function tip(key) {
   return TIPS[key] || '';
 }
 
+function track(event, data) {
+  if (typeof umami !== 'undefined') umami.track(event, data);
+}
+
 function el(tag, attrs = {}, children = []) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -242,6 +246,7 @@ export class UI {
       modeSel.appendChild(o);
     });
     modeSel.addEventListener('change', () => {
+      track('visual-mode', { mode: modeSel.value });
       setState(s => ({ visual: { ...s.visual, mode: modeSel.value } }));
       this._renderSidebar();
     });
@@ -296,6 +301,7 @@ export class UI {
         this.visual.setFontSize(v);
       }, tip('fontSize')),
       selectInput('Visual', MODE_NAMES, state.visual.mode, (v) => {
+        track('visual-mode', { mode: v });
         setState(s => ({ visual: { ...s.visual, mode: v } }));
         this._renderToolbar();
       }, TIPS),
@@ -308,6 +314,7 @@ export class UI {
         className: `rack-item-header${state.ui.selectedNode?.id === src.id ? ' selected' : ''}`,
         title: tip(src.type),
         onClick: () => {
+          track('select-source', { type: src.type });
           setState(s => ({ ui: { ...s.ui, selectedNode: { type: 'source', id: src.id }, panelVisible: true } }));
           this._renderPanel();
         },
@@ -344,6 +351,7 @@ export class UI {
         className: `rack-item-header${state.ui.selectedNode?.id === fx.id ? ' selected' : ''}`,
         title: tip(fx.type),
         onClick: () => {
+          track('select-effect', { type: fx.type });
           setState(s => ({ ui: { ...s.ui, selectedNode: { type: 'effect', id: fx.id }, panelVisible: true } }));
           this._renderPanel();
         },
@@ -375,6 +383,7 @@ export class UI {
         className: `rack-item-header${state.ui.selectedNode?.id === lfo.id ? ' selected' : ''}`,
         title: 'Low Frequency Oscillator — automatically moves EQ frequencies over time',
         onClick: () => {
+          track('select-lfo', { shape: lfo.shape });
           setState(s => ({ ui: { ...s.ui, selectedNode: { type: 'lfo', id: lfo.id }, panelVisible: true } }));
           this._renderPanel();
         },
@@ -409,6 +418,7 @@ export class UI {
     left.style.cursor = 'pointer';
     left.addEventListener('click', () => {
       this._collapsedSections[title] = !this._collapsedSections[title];
+      track('section-toggle', { section: title, collapsed: this._collapsedSections[title] });
       this._renderSidebar();
     });
     header.appendChild(left);
@@ -443,6 +453,7 @@ export class UI {
       className: 'panel-close',
       title: 'Close this panel',
       onClick: () => {
+        track('close-panel');
         setState(s => ({ ui: { ...s.ui, panelVisible: false, selectedNode: null } }));
         this.panelEl.classList.remove('visible');
         this._renderSidebar();
@@ -477,6 +488,7 @@ export class UI {
     const sourceTooltips = {};
     ALL_SOURCE_TYPES.forEach(t => { sourceTooltips[t] = tip(t); });
     grid.appendChild(selectInput('Type', ALL_SOURCE_TYPES, src.type, (v) => {
+      track('change-source-type', { from: src.type, to: v });
       const params = v === 'binaural' ? { baseFrequency: 200, beatFrequency: 10 }
         : OSC_TYPES.includes(v) ? { frequency: 220, detune: 0 } : {};
       const volume = v === 'mic' ? 0 : 0.5;
@@ -533,10 +545,25 @@ export class UI {
     switch (fx.type) {
       case 'eq':
         (fx.params.bands || []).forEach((band, bi) => {
-          grid.appendChild(el('div', { className: 'panel-subtitle' }, `Band ${bi + 1}`));
+          const bandHeader = el('div', { className: 'panel-subtitle', style: 'display:flex;justify-content:space-between;align-items:center' });
+          bandHeader.appendChild(el('span', {}, `Band ${bi + 1}`));
+          bandHeader.appendChild(el('button', {
+            className: 'rack-mini-btn del',
+            title: 'Remove this EQ band',
+            onClick: () => {
+              track('remove-eq-band', { band: bi });
+              const bands = [...(fx.params.bands || [])];
+              bands.splice(bi, 1);
+              this._updateEffectParams(idx, { bands });
+              this.audio.rebuild();
+              this._renderPanel();
+            },
+          }, '\u2715'));
+          grid.appendChild(bandHeader);
           const filterTooltips = {};
           ['peaking','lowshelf','highshelf','lowpass','highpass','notch','bandpass','allpass'].forEach(t => { filterTooltips[t] = tip(t); });
           grid.appendChild(selectInput('Type', ['peaking', 'lowshelf', 'highshelf', 'lowpass', 'highpass', 'notch', 'bandpass', 'allpass'], band.type || 'peaking', (v) => {
+            track('change-eq-band-type', { type: v, band: bi });
             this._updateBand(idx, bi, 'type', v);
           }, filterTooltips));
           grid.appendChild(slider('Frequency', band.frequency, 20, 20000, 1, (v) => {
@@ -551,6 +578,7 @@ export class UI {
         });
         grid.appendChild(el('button', { className: 'rack-add-btn', title: 'Add another EQ band', onClick: () => {
           const bands = [...(fx.params.bands || []), { frequency: 1000, Q: 1, gain: 0, type: 'peaking' }];
+          track('add-eq-band', { total: bands.length });
           this._updateEffectParams(idx, { bands });
           this.audio.rebuild();
           this._renderPanel();
@@ -622,6 +650,7 @@ export class UI {
         const curveTooltips = {};
         ['soft','hard','tube','foldback'].forEach(t => { curveTooltips[t] = tip(t); });
         grid.appendChild(selectInput('Curve', ['soft', 'hard', 'tube', 'foldback'], fx.params.curve || 'soft', (v) => {
+          track('change-distortion-curve', { curve: v });
           this._updateEffectParams(idx, { curve: v });
           this.audio.updateEffect(fx.id, { amount: fx.params.amount, curve: v });
         }, curveTooltips));
@@ -677,6 +706,7 @@ export class UI {
       random: 'Sample & Hold — random value each cycle',
     };
     grid.appendChild(selectInput('Shape', LFO_SHAPES, lfo.shape, (v) => {
+      track('change-lfo-shape', { shape: v });
       this._updateLFO(idx, { shape: v });
       this._renderSidebar();
     }, shapeTooltips));
@@ -710,6 +740,8 @@ export class UI {
   }
 
   _toggleSourceProp(idx, prop) {
+    const newVal = !getState().sources[idx][prop];
+    track(`source-${prop}`, { type: getState().sources[idx].type, enabled: newVal });
     setState(s => {
       const sources = [...s.sources];
       sources[idx] = { ...sources[idx], [prop]: !sources[idx][prop] };
@@ -723,11 +755,14 @@ export class UI {
     setState(s => ({
       sources: [...s.sources, { id: createId(), type: 'brown', volume: 0.5, pan: 0, mute: false, solo: false, params: {} }],
     }));
+    track('add-source', { type: 'brown' });
     this.audio.rebuild();
     this._renderSidebar();
   }
 
   _removeSource(idx) {
+    const src = getState().sources[idx];
+    track('remove-source', { type: src?.type });
     setState(s => {
       const sources = [...s.sources];
       sources.splice(idx, 1);
@@ -738,6 +773,8 @@ export class UI {
   }
 
   _toggleEffect(idx) {
+    const fx = getState().effects[idx];
+    track('toggle-effect', { type: fx.type, enabled: !fx.enabled });
     setState(s => {
       const effects = [...s.effects];
       effects[idx] = { ...effects[idx], enabled: !effects[idx].enabled };
@@ -748,6 +785,8 @@ export class UI {
   }
 
   _removeEffect(idx) {
+    const fx = getState().effects[idx];
+    track('remove-effect', { type: fx?.type });
     setState(s => {
       const effects = [...s.effects];
       effects.splice(idx, 1);
@@ -771,6 +810,7 @@ export class UI {
     setState(s => ({
       effects: [...s.effects, { id: createId(), type, enabled: true, params: defaults[type] }],
     }));
+    track('add-effect', { type });
     this.audio.rebuild();
     this._renderSidebar();
   }
@@ -800,10 +840,12 @@ export class UI {
     setState(s => ({
       lfos: [...s.lfos, { id: createId(), shape: 'sine', rate: 0.5, depth: 0.5 }],
     }));
+    track('add-lfo');
     this._renderSidebar();
   }
 
   _removeLFO(idx) {
+    track('remove-lfo');
     setState(s => {
       const lfos = [...s.lfos];
       lfos.splice(idx, 1);
@@ -826,16 +868,20 @@ export class UI {
     if (!state.playing) {
       await this.audio.start();
       setState({ playing: true });
+      track('play');
       if (this.hintEl) this.hintEl.style.opacity = '0';
     } else {
       await this.audio.stop();
       setState({ playing: false });
+      track('pause');
     }
     this._renderToolbar();
   }
 
   _toggleSidebar() {
-    setState(s => ({ ui: { ...s.ui, sidebarVisible: !s.ui.sidebarVisible } }));
+    const willOpen = !getState().ui.sidebarVisible;
+    setState(s => ({ ui: { ...s.ui, sidebarVisible: willOpen } }));
+    track('sidebar', { action: willOpen ? 'open' : 'close' });
     this._renderSidebar();
     this._renderToolbar();
   }
@@ -846,6 +892,7 @@ export class UI {
     setState(s => ({
       ui: { ...s.ui, uiVisible: visible, sidebarVisible: false, panelVisible: false },
     }));
+    track('toggle-ui', { visible });
     this.toolbarEl.classList.toggle('hidden', !visible);
     this.sidebarEl.classList.remove('visible');
     this.panelEl.classList.remove('visible');
@@ -863,6 +910,8 @@ export class UI {
       data = saved[idx]?.data;
     }
     if (!data) return;
+    const presetName = type === 'factory' ? FACTORY_PRESETS[idx].name : loadUserPresets()[idx]?.name;
+    track('load-preset', { type, name: presetName });
     setState(s => ({
       ...data,
       playing: s.playing,
@@ -887,6 +936,7 @@ export class UI {
       modulations: state.modulations,
       visual: state.visual,
     });
+    track('save-preset', { name });
     this._renderToolbar();
   }
 
@@ -900,6 +950,7 @@ export class UI {
       visual: state.visual,
       masterVolume: state.masterVolume,
     });
+    track('share-url');
     navigator.clipboard.writeText(url).then(() => {
       const btn = this.toolbarEl.querySelector('.tb-btn:last-child');
       if (btn) { btn.textContent = '\u2713 Copied!'; setTimeout(() => { btn.textContent = '\u2197 Share'; }, 1500); }
@@ -911,6 +962,7 @@ export class UI {
   loadFromURLIfPresent() {
     const data = loadFromURL();
     if (!data) return;
+    track('load-from-url');
     setState(s => ({
       ...data,
       playing: s.playing,
@@ -929,14 +981,21 @@ export class UI {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
       if (e.code === 'Space') {
         e.preventDefault();
+        track('keyboard', { key: 'space' });
         this._togglePlay();
       }
-      if (e.code === 'KeyH') this._toggleUI();
+      if (e.code === 'KeyH') {
+        track('keyboard', { key: 'h' });
+        this._toggleUI();
+      }
     });
 
     // Click canvas to start
     document.querySelector('canvas').addEventListener('click', () => {
-      if (!getState().playing) this._togglePlay();
+      if (!getState().playing) {
+        track('canvas-click-start');
+        this._togglePlay();
+      }
     });
   }
 }
