@@ -361,10 +361,13 @@ export class AudioEngine {
 
     } else if (src.type === 'mic') {
       // Mic input — request permission and connect
+      // Mic connects to gain (for optional monitor) AND directly to analyser (for visuals)
       navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
         const micNode = ctx.createMediaStreamSource(stream);
         micNode.connect(gain);
         gain.connect(panner);
+        // Direct path to analyser so visuals react even with volume=0
+        if (this.analyser) micNode.connect(this.analyser);
         this.sourceNodes.set(src.id, { type: 'mic', node: micNode, stream, gain, panner });
         this._reconnect();
       }).catch(() => {

@@ -8,6 +8,118 @@ const ALL_SOURCE_TYPES = [...NOISE_TYPES, ...OSC_TYPES, 'binaural', 'mic'];
 const EFFECT_TYPES = ['eq', 'reverb', 'delay', 'compressor', 'distortion', 'chorus', 'bitcrusher'];
 const LFO_SHAPES = ['sine', 'triangle', 'saw', 'square', 'random'];
 
+// ─── TOOLTIPS ──────────────────────────────────────────────────
+const TIPS = {
+  // Sources
+  white: 'Equal energy at all frequencies — like TV static or a waterfall',
+  pink: '1/f spectrum — softer than white, sounds natural and warm',
+  brown: '1/f\u00B2 spectrum — deep rumble, like thunder or heavy rain',
+  blue: 'Energy increases with frequency — bright and hissy',
+  violet: 'Energy increases steeply — very bright, almost piercing',
+  grey: 'Perceptually flat — sounds equally loud at all frequencies',
+  sine: 'Pure tone — single frequency, no harmonics',
+  square: 'Hollow, buzzy tone — odd harmonics only',
+  sawtooth: 'Bright, rich tone — all harmonics present',
+  triangle: 'Soft, mellow tone — like a muted square wave',
+  binaural: 'Two slightly detuned tones in L/R ears — creates a perceived "beat" frequency for meditation/focus',
+  mic: 'Microphone input — visuals react to external audio (no audio output to prevent feedback)',
+
+  // Effects
+  eq: 'Parametric Equalizer — boost or cut specific frequency ranges',
+  reverb: 'Simulates room reflections — adds space and depth',
+  delay: 'Echo effect — repeats the signal after a time interval',
+  compressor: 'Reduces dynamic range — makes loud parts quieter and quiet parts louder',
+  distortion: 'Adds harmonic saturation — from warm overdrive to harsh clipping',
+  chorus: 'Thickens the sound by adding slightly detuned copies',
+  bitcrusher: 'Lo-fi effect — reduces bit depth and sample rate for digital grit',
+
+  // Parameters
+  volume: 'Output level of this source',
+  pan: 'Stereo position: -1 = left, 0 = center, 1 = right',
+  frequency: 'Base pitch in Hz',
+  detune: 'Fine-tune pitch offset in cents (100 cents = 1 semitone)',
+  baseFrequency: 'Center frequency for both ears',
+  beatFrequency: 'Difference in Hz between L/R — lower = slower pulsing (delta 1-4Hz = sleep, theta 4-8Hz = meditation, alpha 8-14Hz = focus)',
+  masterVolume: 'Final output level before speakers',
+  fontSize: 'ASCII character size — smaller = more detail, larger = more visible',
+
+  // EQ
+  peaking: 'Bell curve — boosts/cuts around center frequency',
+  lowshelf: 'Boosts/cuts all frequencies below the set frequency',
+  highshelf: 'Boosts/cuts all frequencies above the set frequency',
+  lowpass: 'Removes frequencies above the cutoff',
+  highpass: 'Removes frequencies below the cutoff',
+  notch: 'Removes a narrow band of frequencies',
+  bandpass: 'Only lets through a narrow band of frequencies',
+  allpass: 'Shifts phase without changing volume — used for phaser effects',
+  Q: 'Filter width — higher = narrower/sharper, lower = wider/gentler',
+  'gain_db': 'Amount of boost or cut in decibels',
+  'eq_freq': 'Center frequency of this filter band',
+
+  // Reverb
+  decay: 'How long the reverb tail lasts (seconds)',
+  dampening: 'High-frequency absorption — lower = darker/warmer reverb',
+  wet: 'Balance between original (dry) and processed (wet) signal',
+
+  // Delay
+  time: 'Delay time between echoes',
+  feedback: 'How much signal feeds back — higher = more repeats',
+  filterFreq: 'Low-pass filter on the feedback loop — darkens successive echoes',
+  pingPong: 'Alternates echoes between left and right',
+
+  // Compressor
+  threshold: 'Level above which compression starts (dB)',
+  ratio: 'Compression strength — 4:1 means 4dB above threshold becomes 1dB',
+  attack: 'How fast compression reacts to loud signals',
+  release: 'How fast compression lets go after signal drops',
+  knee: 'Smoothness of the compression curve — 0 = hard, higher = softer transition',
+
+  // Distortion
+  amount: 'Drive intensity — how hard the signal is pushed',
+  soft: 'Smooth saturation — warm tube-like overdrive',
+  hard: 'Aggressive clipping — digital, harsh',
+  tube: 'Asymmetric saturation — emulates vacuum tube warmth',
+  foldback: 'Signal folds back on itself — creates unusual harmonics',
+
+  // Chorus
+  rate_chorus: 'Speed of the modulation (Hz)',
+  depth_chorus: 'Amount of pitch variation',
+  delayTime: 'Base delay of the chorus voices',
+
+  // Bitcrusher
+  bits: 'Bit depth — lower = more distorted (1 = extreme, 16 = clean)',
+  reduction: 'Sample rate reduction — higher = more aliasing artifacts',
+
+  // LFO
+  lfo_shape: 'Waveform shape of the modulation oscillator',
+  lfo_rate: 'Speed of modulation — how fast parameters change',
+  lfo_depth: 'Intensity of modulation — how much parameters are affected',
+
+  // Sections
+  sources: 'Audio generators — noise types, oscillators, or mic input. Click to edit parameters.',
+  effects: 'Signal processing chain — audio flows through these in order. Click to edit.',
+  modulation: 'LFOs (Low Frequency Oscillators) that automatically move EQ filter frequencies over time.',
+  output: 'Master controls — volume, visual settings.',
+
+  // Visual modes
+  waves: 'Overlapping sine waves reacting to audio levels',
+  static: 'TV static noise density driven by frequency data',
+  topology: 'Contour map lines that deform with bass and treble',
+  fractal: 'Animated Julia set — parameters shift with audio',
+  spectrum: 'Classic frequency spectrum analyzer bars',
+  waveform: 'Oscilloscope view of the audio waveform',
+  matrix: 'Matrix-style falling characters — speed follows audio',
+  voronoi: 'Cellular pattern with edges reacting to volume',
+  lissajous: 'Mathematical curves shaped by bass and mid frequencies',
+  perlin: 'Flow field with arrows — direction and density follow audio',
+  life: "Conway's Game of Life — birth/death rates driven by audio",
+  mandelbrot: 'Infinite fractal zoom — speed controlled by audio level',
+};
+
+function tip(key) {
+  return TIPS[key] || '';
+}
+
 function el(tag, attrs = {}, children = []) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -22,11 +134,13 @@ function el(tag, attrs = {}, children = []) {
   return e;
 }
 
-function slider(label, value, min, max, step, onChange) {
+function slider(label, value, min, max, step, onChange, tooltip) {
   const wrap = el('div', { className: 'ctrl-row' });
   const lbl = el('label', {}, label);
+  if (tooltip) lbl.title = tooltip;
   const val = el('span', { className: 'ctrl-val' }, String(typeof value === 'number' ? (Number.isInteger(step) ? value : value.toFixed(2)) : value));
   const inp = el('input', { type: 'range', min, max, step, value });
+  if (tooltip) inp.title = tooltip;
   inp.addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
     val.textContent = Number.isInteger(step) ? String(v) : v.toFixed(2);
@@ -36,7 +150,7 @@ function slider(label, value, min, max, step, onChange) {
   return wrap;
 }
 
-function selectInput(label, options, value, onChange) {
+function selectInput(label, options, value, onChange, tooltipMap) {
   const wrap = el('div', { className: 'ctrl-row' });
   const lbl = el('label', {}, label);
   const sel = el('select');
@@ -46,6 +160,11 @@ function selectInput(label, options, value, onChange) {
     sel.appendChild(o);
   }
   sel.addEventListener('change', () => onChange(sel.value));
+  // Show tooltip of current value
+  if (tooltipMap) {
+    sel.title = tooltipMap[value] || '';
+    sel.addEventListener('change', () => { sel.title = tooltipMap[sel.value] || ''; });
+  }
   wrap.append(lbl, sel);
   return wrap;
 }
@@ -59,6 +178,7 @@ export class UI {
     this.panelEl = null;
     this.toolbarEl = null;
     this.hintEl = null;
+    this._collapsedSections = {};
   }
 
   init() {
@@ -87,14 +207,17 @@ export class UI {
     // Play button
     const playBtn = el('button', {
       className: `tb-btn${state.playing ? ' active' : ''}`,
+      title: 'Start or pause audio and visuals (Space)',
       onClick: () => this._togglePlay(),
     }, state.playing ? '\u23F8 Pause' : '\u25B6 Play');
 
     // Preset selector
-    const presetSel = el('select', { className: 'tb-select' });
+    const presetSel = el('select', { className: 'tb-select', title: 'Load a preset configuration' });
     presetSel.appendChild(el('option', { value: '' }, '-- Preset --'));
     FACTORY_PRESETS.forEach((p, i) => {
-      presetSel.appendChild(el('option', { value: `factory:${i}` }, p.name));
+      const o = el('option', { value: `factory:${i}` }, p.name);
+      o.title = p.description;
+      presetSel.appendChild(o);
     });
     const userPresets = loadUserPresets();
     if (userPresets.length > 0) {
@@ -110,28 +233,38 @@ export class UI {
       presetSel.value = '';
     });
 
-    // Visual mode
-    const modeBtn = el('button', { className: 'tb-btn', onClick: () => this._cycleMode() },
-      `Visual: ${state.visual.mode.toUpperCase()}`);
+    // Visual mode — DROPDOWN
+    const modeSel = el('select', { className: 'tb-select', title: 'Choose ASCII visual mode' });
+    MODE_NAMES.forEach(m => {
+      const o = el('option', { value: m }, m.toUpperCase());
+      o.title = tip(m);
+      if (m === state.visual.mode) o.selected = true;
+      modeSel.appendChild(o);
+    });
+    modeSel.addEventListener('change', () => {
+      setState(s => ({ visual: { ...s.visual, mode: modeSel.value } }));
+      this._renderSidebar();
+    });
 
     // Sidebar toggle
     const sideBtn = el('button', {
       className: `tb-btn${state.ui.sidebarVisible ? ' active' : ''}`,
+      title: 'Open the audio rack — sources, effects, modulation',
       onClick: () => this._toggleSidebar(),
     }, '\u2630 Rack');
 
     // Save preset
-    const saveBtn = el('button', { className: 'tb-btn', onClick: () => this._savePreset() }, '\u2B73 Save');
+    const saveBtn = el('button', { className: 'tb-btn', title: 'Save current setup to browser storage', onClick: () => this._savePreset() }, '\u2B73 Save');
 
     // Share URL
-    const shareBtn = el('button', { className: 'tb-btn', onClick: () => this._shareURL() }, '\u2197 Share');
+    const shareBtn = el('button', { className: 'tb-btn', title: 'Copy a shareable link with your current setup', onClick: () => this._shareURL() }, '\u2197 Share');
 
     this.toolbarEl.append(
       playBtn,
       el('div', { className: 'tb-sep' }),
       presetSel,
       el('div', { className: 'tb-sep' }),
-      modeBtn,
+      modeSel,
       el('div', { className: 'tb-sep' }),
       sideBtn,
       saveBtn,
@@ -154,18 +287,18 @@ export class UI {
     this.sidebarEl.classList.add('visible');
 
     // ─── MASTER ──────────────────────────────
-    const masterSec = this._section('OUTPUT', null, [
+    const masterSec = this._section('OUTPUT', tip('output'), null, [
       slider('Master Volume', state.masterVolume, 0, 1, 0.01, (v) => {
         setState({ masterVolume: v });
-      }),
+      }, tip('masterVolume')),
       slider('Font Size', state.visual.fontSize, 8, 24, 1, (v) => {
         setState(s => ({ visual: { ...s.visual, fontSize: v } }));
         this.visual.setFontSize(v);
-      }),
+      }, tip('fontSize')),
       selectInput('Visual', MODE_NAMES, state.visual.mode, (v) => {
         setState(s => ({ visual: { ...s.visual, mode: v } }));
         this._renderToolbar();
-      }),
+      }, TIPS),
     ]);
 
     // ─── SOURCES ─────────────────────────────
@@ -173,6 +306,7 @@ export class UI {
       const row = el('div', { className: 'rack-item' });
       const header = el('div', {
         className: `rack-item-header${state.ui.selectedNode?.id === src.id ? ' selected' : ''}`,
+        title: tip(src.type),
         onClick: () => {
           setState(s => ({ ui: { ...s.ui, selectedNode: { type: 'source', id: src.id }, panelVisible: true } }));
           this._renderPanel();
@@ -182,14 +316,17 @@ export class UI {
         el('span', { className: 'rack-item-name' }, `${src.type.toUpperCase()}`),
         el('button', {
           className: `rack-mini-btn${src.mute ? ' active' : ''}`,
+          title: 'Mute this source',
           onClick: (e) => { e.stopPropagation(); this._toggleSourceProp(i, 'mute'); },
         }, 'M'),
         el('button', {
           className: `rack-mini-btn${src.solo ? ' active' : ''}`,
+          title: 'Solo — mute all other sources',
           onClick: (e) => { e.stopPropagation(); this._toggleSourceProp(i, 'solo'); },
         }, 'S'),
         el('button', {
           className: 'rack-mini-btn del',
+          title: 'Remove this source',
           onClick: (e) => { e.stopPropagation(); this._removeSource(i); },
         }, '\u2715'),
       );
@@ -197,14 +334,15 @@ export class UI {
       return row;
     });
 
-    const addSourceBtn = el('button', { className: 'rack-add-btn', onClick: () => this._addSource() }, '+ Add Source');
-    const sourcesSec = this._section('SOURCES', addSourceBtn, sourceItems);
+    const addSourceBtn = el('button', { className: 'rack-add-btn', title: 'Add a new audio source', onClick: () => this._addSource() }, '+ Add Source');
+    const sourcesSec = this._section('SOURCES', tip('sources'), addSourceBtn, sourceItems);
 
     // ─── EFFECTS ─────────────────────────────
     const effectItems = state.effects.map((fx, i) => {
       const row = el('div', { className: 'rack-item' });
       const header = el('div', {
         className: `rack-item-header${state.ui.selectedNode?.id === fx.id ? ' selected' : ''}`,
+        title: tip(fx.type),
         onClick: () => {
           setState(s => ({ ui: { ...s.ui, selectedNode: { type: 'effect', id: fx.id }, panelVisible: true } }));
           this._renderPanel();
@@ -214,10 +352,12 @@ export class UI {
         el('span', { className: 'rack-item-name' }, fx.type.toUpperCase()),
         el('button', {
           className: `rack-mini-btn${!fx.enabled ? ' active' : ''}`,
+          title: 'Toggle this effect on/off',
           onClick: (e) => { e.stopPropagation(); this._toggleEffect(i); },
         }, fx.enabled ? 'ON' : 'OFF'),
         el('button', {
           className: 'rack-mini-btn del',
+          title: 'Remove this effect',
           onClick: (e) => { e.stopPropagation(); this._removeEffect(i); },
         }, '\u2715'),
       );
@@ -225,14 +365,15 @@ export class UI {
       return row;
     });
 
-    const addEffectBtn = el('button', { className: 'rack-add-btn', onClick: () => this._addEffect() }, '+ Add Effect');
-    const effectsSec = this._section('EFFECTS', addEffectBtn, effectItems);
+    const addEffectBtn = el('button', { className: 'rack-add-btn', title: 'Add a new effect to the chain', onClick: () => this._addEffect() }, '+ Add Effect');
+    const effectsSec = this._section('EFFECTS', tip('effects'), addEffectBtn, effectItems);
 
     // ─── LFOs ────────────────────────────────
     const lfoItems = state.lfos.map((lfo, i) => {
       const row = el('div', { className: 'rack-item' });
       const header = el('div', {
         className: `rack-item-header${state.ui.selectedNode?.id === lfo.id ? ' selected' : ''}`,
+        title: 'Low Frequency Oscillator — automatically moves EQ frequencies over time',
         onClick: () => {
           setState(s => ({ ui: { ...s.ui, selectedNode: { type: 'lfo', id: lfo.id }, panelVisible: true } }));
           this._renderPanel();
@@ -242,6 +383,7 @@ export class UI {
         el('span', { className: 'rack-item-name' }, `LFO ${i + 1}: ${lfo.shape}`),
         el('button', {
           className: 'rack-mini-btn del',
+          title: 'Remove this LFO',
           onClick: (e) => { e.stopPropagation(); this._removeLFO(i); },
         }, '\u2715'),
       );
@@ -249,21 +391,35 @@ export class UI {
       return row;
     });
 
-    const addLFOBtn = el('button', { className: 'rack-add-btn', onClick: () => this._addLFO() }, '+ Add LFO');
-    const lfosSec = this._section('MODULATION', addLFOBtn, lfoItems);
+    const addLFOBtn = el('button', { className: 'rack-add-btn', title: 'Add a modulation source', onClick: () => this._addLFO() }, '+ Add LFO');
+    const lfosSec = this._section('MODULATION', tip('modulation'), addLFOBtn, lfoItems);
 
     this.sidebarEl.append(masterSec, sourcesSec, effectsSec, lfosSec);
   }
 
-  _section(title, addBtn, children) {
+  _section(title, tooltip, addBtn, children) {
     const sec = el('div', { className: 'sidebar-section' });
     const header = el('div', { className: 'section-header' });
-    header.appendChild(el('span', {}, title));
+    if (tooltip) header.title = tooltip;
+    const collapsed = this._collapsedSections[title] || false;
+    const arrow = el('span', { className: 'section-arrow' }, collapsed ? '\u25B6' : '\u25BC');
+    const label = el('span', {}, ` ${title}`);
+    const left = el('span', { className: 'section-toggle' });
+    left.append(arrow, label);
+    left.style.cursor = 'pointer';
+    left.addEventListener('click', () => {
+      this._collapsedSections[title] = !this._collapsedSections[title];
+      this._renderSidebar();
+    });
+    header.appendChild(left);
     if (addBtn) header.appendChild(addBtn);
     sec.appendChild(header);
-    const body = el('div', { className: 'section-body' });
-    children.forEach(c => body.appendChild(c));
-    sec.appendChild(body);
+
+    if (!collapsed) {
+      const body = el('div', { className: 'section-body' });
+      children.forEach(c => body.appendChild(c));
+      sec.appendChild(body);
+    }
     return sec;
   }
 
@@ -281,6 +437,18 @@ export class UI {
       return;
     }
     this.panelEl.classList.add('visible');
+
+    // Close button
+    const closeBtn = el('button', {
+      className: 'panel-close',
+      title: 'Close this panel',
+      onClick: () => {
+        setState(s => ({ ui: { ...s.ui, panelVisible: false, selectedNode: null } }));
+        this.panelEl.classList.remove('visible');
+        this._renderSidebar();
+      },
+    }, '\u2715');
+    this.panelEl.appendChild(closeBtn);
 
     const { type, id } = state.ui.selectedNode;
 
@@ -306,43 +474,53 @@ export class UI {
     const grid = el('div', { className: 'panel-grid' });
     grid.appendChild(el('div', { className: 'panel-title' }, `SOURCE: ${src.type.toUpperCase()}`));
 
+    const sourceTooltips = {};
+    ALL_SOURCE_TYPES.forEach(t => { sourceTooltips[t] = tip(t); });
     grid.appendChild(selectInput('Type', ALL_SOURCE_TYPES, src.type, (v) => {
-      this._updateSource(idx, { type: v, params: v === 'binaural' ? { baseFrequency: 200, beatFrequency: 10 } : OSC_TYPES.includes(v) ? { frequency: 220, detune: 0 } : {} });
+      const params = v === 'binaural' ? { baseFrequency: 200, beatFrequency: 10 }
+        : OSC_TYPES.includes(v) ? { frequency: 220, detune: 0 } : {};
+      const volume = v === 'mic' ? 0 : 0.5;
+      this._updateSource(idx, { type: v, volume, params });
       this.audio.rebuild();
       this._renderSidebar();
       this._renderPanel();
-    }));
+    }, sourceTooltips));
 
     grid.appendChild(slider('Volume', src.volume, 0, 1, 0.01, (v) => {
       this._updateSource(idx, { volume: v });
       this.audio.updateSource(src.id, { volume: v });
-    }));
+    }, src.type === 'mic' ? 'Monitor level — keep at 0 to avoid feedback, increase only with headphones' : tip('volume')));
 
     grid.appendChild(slider('Pan', src.pan, -1, 1, 0.01, (v) => {
       this._updateSource(idx, { pan: v });
       this.audio.updateSource(src.id, { pan: v });
-    }));
+    }, tip('pan')));
 
     if (OSC_TYPES.includes(src.type)) {
       grid.appendChild(slider('Frequency', src.params.frequency || 220, 20, 2000, 1, (v) => {
         this._updateSourceParam(idx, 'frequency', v);
         this.audio.updateSource(src.id, { frequency: v });
-      }));
+      }, tip('frequency')));
       grid.appendChild(slider('Detune', src.params.detune || 0, -100, 100, 1, (v) => {
         this._updateSourceParam(idx, 'detune', v);
         this.audio.updateSource(src.id, { detune: v });
-      }));
+      }, tip('detune')));
     }
 
     if (src.type === 'binaural') {
       grid.appendChild(slider('Base Freq', src.params.baseFrequency || 200, 50, 500, 1, (v) => {
         this._updateSourceParam(idx, 'baseFrequency', v);
         this.audio.updateSource(src.id, { baseFrequency: v });
-      }));
+      }, tip('baseFrequency')));
       grid.appendChild(slider('Beat Freq (Hz)', src.params.beatFrequency || 10, 1, 40, 0.5, (v) => {
         this._updateSourceParam(idx, 'beatFrequency', v);
         this.audio.updateSource(src.id, { beatFrequency: v });
-      }));
+      }, tip('beatFrequency')));
+    }
+
+    if (src.type === 'mic') {
+      const note = el('div', { className: 'panel-note' }, 'Mic feeds visuals only. Volume = monitor level (keep at 0 unless using headphones).');
+      grid.appendChild(note);
     }
 
     this.panelEl.appendChild(grid);
@@ -350,26 +528,28 @@ export class UI {
 
   _renderEffectPanel(fx, idx) {
     const grid = el('div', { className: 'panel-grid' });
-    grid.appendChild(el('div', { className: 'panel-title' }, `EFFECT: ${fx.type.toUpperCase()}`));
+    grid.appendChild(el('div', { className: 'panel-title', title: tip(fx.type) }, `EFFECT: ${fx.type.toUpperCase()}`));
 
     switch (fx.type) {
       case 'eq':
         (fx.params.bands || []).forEach((band, bi) => {
           grid.appendChild(el('div', { className: 'panel-subtitle' }, `Band ${bi + 1}`));
+          const filterTooltips = {};
+          ['peaking','lowshelf','highshelf','lowpass','highpass','notch','bandpass','allpass'].forEach(t => { filterTooltips[t] = tip(t); });
           grid.appendChild(selectInput('Type', ['peaking', 'lowshelf', 'highshelf', 'lowpass', 'highpass', 'notch', 'bandpass', 'allpass'], band.type || 'peaking', (v) => {
             this._updateBand(idx, bi, 'type', v);
-          }));
+          }, filterTooltips));
           grid.appendChild(slider('Frequency', band.frequency, 20, 20000, 1, (v) => {
             this._updateBand(idx, bi, 'frequency', v);
-          }));
+          }, tip('eq_freq')));
           grid.appendChild(slider('Q', band.Q, 0.1, 18, 0.1, (v) => {
             this._updateBand(idx, bi, 'Q', v);
-          }));
+          }, tip('Q')));
           grid.appendChild(slider('Gain (dB)', band.gain, -24, 24, 0.5, (v) => {
             this._updateBand(idx, bi, 'gain', v);
-          }));
+          }, tip('gain_db')));
         });
-        grid.appendChild(el('button', { className: 'rack-add-btn', onClick: () => {
+        grid.appendChild(el('button', { className: 'rack-add-btn', title: 'Add another EQ band', onClick: () => {
           const bands = [...(fx.params.bands || []), { frequency: 1000, Q: 1, gain: 0, type: 'peaking' }];
           this._updateEffectParams(idx, { bands });
           this.audio.rebuild();
@@ -381,103 +561,106 @@ export class UI {
         grid.appendChild(slider('Decay', fx.params.decay || 3, 0.1, 12, 0.1, (v) => {
           this._updateEffectParams(idx, { decay: v });
           this.audio.updateEffect(fx.id, { decay: v });
-        }));
+        }, tip('decay')));
         grid.appendChild(slider('Dampening', fx.params.dampening || 3000, 200, 15000, 100, (v) => {
           this._updateEffectParams(idx, { dampening: v });
           this.audio.updateEffect(fx.id, { dampening: v });
-        }));
+        }, tip('dampening')));
         grid.appendChild(slider('Dry/Wet', fx.params.wet ?? 0.5, 0, 1, 0.01, (v) => {
           this._updateEffectParams(idx, { wet: v });
           this.audio.updateEffect(fx.id, { wet: v });
-        }));
+        }, tip('wet')));
         break;
 
       case 'delay':
         grid.appendChild(slider('Time (s)', fx.params.time || 0.3, 0.01, 2, 0.01, (v) => {
           this._updateEffectParams(idx, { time: v });
           this.audio.updateEffect(fx.id, { time: v });
-        }));
+        }, tip('time')));
         grid.appendChild(slider('Feedback', fx.params.feedback || 0.3, 0, 0.95, 0.01, (v) => {
           this._updateEffectParams(idx, { feedback: v });
           this.audio.updateEffect(fx.id, { feedback: v });
-        }));
+        }, tip('feedback')));
         grid.appendChild(slider('Filter (Hz)', fx.params.filterFreq || 5000, 200, 15000, 100, (v) => {
           this._updateEffectParams(idx, { filterFreq: v });
           this.audio.updateEffect(fx.id, { filterFreq: v });
-        }));
+        }, tip('filterFreq')));
         grid.appendChild(slider('Dry/Wet', fx.params.wet ?? 0.4, 0, 1, 0.01, (v) => {
           this._updateEffectParams(idx, { wet: v });
           this.audio.updateEffect(fx.id, { wet: v });
-        }));
+        }, tip('wet')));
         break;
 
       case 'compressor':
         grid.appendChild(slider('Threshold (dB)', fx.params.threshold ?? -24, -60, 0, 1, (v) => {
           this._updateEffectParams(idx, { threshold: v });
           this.audio.updateEffect(fx.id, { threshold: v });
-        }));
+        }, tip('threshold')));
         grid.appendChild(slider('Ratio', fx.params.ratio ?? 4, 1, 20, 0.5, (v) => {
           this._updateEffectParams(idx, { ratio: v });
           this.audio.updateEffect(fx.id, { ratio: v });
-        }));
+        }, tip('ratio')));
         grid.appendChild(slider('Attack (s)', fx.params.attack ?? 0.003, 0, 0.5, 0.001, (v) => {
           this._updateEffectParams(idx, { attack: v });
           this.audio.updateEffect(fx.id, { attack: v });
-        }));
+        }, tip('attack')));
         grid.appendChild(slider('Release (s)', fx.params.release ?? 0.25, 0.01, 2, 0.01, (v) => {
           this._updateEffectParams(idx, { release: v });
           this.audio.updateEffect(fx.id, { release: v });
-        }));
+        }, tip('release')));
         grid.appendChild(slider('Knee', fx.params.knee ?? 6, 0, 40, 1, (v) => {
           this._updateEffectParams(idx, { knee: v });
           this.audio.updateEffect(fx.id, { knee: v });
-        }));
+        }, tip('knee')));
         break;
 
-      case 'distortion':
+      case 'distortion': {
         grid.appendChild(slider('Amount', fx.params.amount || 0.5, 0, 1, 0.01, (v) => {
           this._updateEffectParams(idx, { amount: v });
           this.audio.updateEffect(fx.id, { amount: v, curve: fx.params.curve });
-        }));
+        }, tip('amount')));
+        const curveTooltips = {};
+        ['soft','hard','tube','foldback'].forEach(t => { curveTooltips[t] = tip(t); });
         grid.appendChild(selectInput('Curve', ['soft', 'hard', 'tube', 'foldback'], fx.params.curve || 'soft', (v) => {
           this._updateEffectParams(idx, { curve: v });
           this.audio.updateEffect(fx.id, { amount: fx.params.amount, curve: v });
-        }));
+        }, curveTooltips));
         grid.appendChild(slider('Dry/Wet', fx.params.wet ?? 0.5, 0, 1, 0.01, (v) => {
           this._updateEffectParams(idx, { wet: v });
           this.audio.updateEffect(fx.id, { wet: v });
-        }));
+        }, tip('wet')));
         break;
+      }
 
       case 'chorus':
         grid.appendChild(slider('Rate (Hz)', fx.params.rate || 0.3, 0.01, 5, 0.01, (v) => {
           this._updateEffectParams(idx, { rate: v });
-        }));
+        }, tip('rate_chorus')));
         grid.appendChild(slider('Depth', fx.params.depth || 0.005, 0.001, 0.02, 0.001, (v) => {
           this._updateEffectParams(idx, { depth: v });
-        }));
+        }, tip('depth_chorus')));
         grid.appendChild(slider('Delay (s)', fx.params.delayTime || 0.015, 0.001, 0.05, 0.001, (v) => {
           this._updateEffectParams(idx, { delayTime: v });
-        }));
+        }, tip('delayTime')));
         grid.appendChild(slider('Dry/Wet', fx.params.wet ?? 0.5, 0, 1, 0.01, (v) => {
           this._updateEffectParams(idx, { wet: v });
           this.audio.updateEffect(fx.id, { wet: v });
-        }));
+        }, tip('wet')));
         break;
 
       case 'bitcrusher':
         grid.appendChild(slider('Bits', fx.params.bits || 8, 1, 16, 1, (v) => {
           this._updateEffectParams(idx, { bits: v });
           this.audio.updateEffect(fx.id, { bits: v });
-        }));
+        }, tip('bits')));
         grid.appendChild(slider('Sample Reduction', fx.params.reduction || 1, 1, 50, 1, (v) => {
           this._updateEffectParams(idx, { reduction: v });
           this.audio.updateEffect(fx.id, { reduction: v });
-        }));
+        }, tip('reduction')));
         grid.appendChild(slider('Dry/Wet', fx.params.wet ?? 0.5, 0, 1, 0.01, (v) => {
           this._updateEffectParams(idx, { wet: v });
           this.audio.updateEffect(fx.id, { wet: v });
-        }));
+        }, tip('wet')));
         break;
     }
 
@@ -488,18 +671,23 @@ export class UI {
     const grid = el('div', { className: 'panel-grid' });
     grid.appendChild(el('div', { className: 'panel-title' }, `LFO ${idx + 1}`));
 
+    const shapeTooltips = {
+      sine: 'Smooth, natural oscillation', triangle: 'Linear ramp up and down',
+      saw: 'Rising ramp with sudden drop', square: 'Switches between two values',
+      random: 'Sample & Hold — random value each cycle',
+    };
     grid.appendChild(selectInput('Shape', LFO_SHAPES, lfo.shape, (v) => {
       this._updateLFO(idx, { shape: v });
       this._renderSidebar();
-    }));
+    }, shapeTooltips));
 
     grid.appendChild(slider('Rate', lfo.rate, 0.01, 5, 0.01, (v) => {
       this._updateLFO(idx, { rate: v });
-    }));
+    }, tip('lfo_rate')));
 
     grid.appendChild(slider('Depth', lfo.depth, 0, 1, 0.01, (v) => {
       this._updateLFO(idx, { depth: v });
-    }));
+    }, tip('lfo_depth')));
 
     this.panelEl.appendChild(grid);
   }
@@ -605,7 +793,6 @@ export class UI {
       effects[fxIdx] = fx;
       return { effects };
     });
-    // EQ bands need rebuild since they're individual BiquadFilter nodes
     this.audio.rebuild();
   }
 
@@ -645,15 +832,6 @@ export class UI {
       setState({ playing: false });
     }
     this._renderToolbar();
-  }
-
-  _cycleMode() {
-    const state = getState();
-    const currentIdx = MODE_NAMES.indexOf(state.visual.mode);
-    const nextIdx = (currentIdx + 1) % MODE_NAMES.length;
-    setState(s => ({ visual: { ...s.visual, mode: MODE_NAMES[nextIdx] } }));
-    this._renderToolbar();
-    this._renderSidebar();
   }
 
   _toggleSidebar() {
@@ -723,7 +901,6 @@ export class UI {
       masterVolume: state.masterVolume,
     });
     navigator.clipboard.writeText(url).then(() => {
-      // Brief visual feedback
       const btn = this.toolbarEl.querySelector('.tb-btn:last-child');
       if (btn) { btn.textContent = '\u2713 Copied!'; setTimeout(() => { btn.textContent = '\u2197 Share'; }, 1500); }
     }).catch(() => {
@@ -743,7 +920,6 @@ export class UI {
     if (this.audio.ready) this.audio.rebuild();
     this._renderToolbar();
     this._renderSidebar();
-    // Clear hash so refresh doesn't reload the shared preset
     history.replaceState(null, '', window.location.pathname);
   }
 
@@ -756,7 +932,6 @@ export class UI {
         this._togglePlay();
       }
       if (e.code === 'KeyH') this._toggleUI();
-      if (e.code === 'KeyV') this._cycleMode();
     });
 
     // Click canvas to start
