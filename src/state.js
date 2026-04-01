@@ -13,7 +13,8 @@ export function getState() {
 
 export function setState(updater) {
   const prev = _state;
-  _state = typeof updater === 'function' ? updater(_state) : { ..._state, ...updater };
+  const patch = typeof updater === 'function' ? updater(_state) : updater;
+  _state = { ..._state, ...patch };
   _listeners.forEach((fn) => fn(_state, prev));
 }
 

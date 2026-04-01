@@ -130,12 +130,14 @@ registerProcessor('bitcrusher', BitcrusherProcessor);
 const RAMP = 0.05;
 
 function rampTo(param, value, ctx) {
+  if (!isFinite(value)) return;
   param.cancelScheduledValues(ctx.currentTime);
   param.setValueAtTime(param.value, ctx.currentTime);
   param.linearRampToValueAtTime(value, ctx.currentTime + RAMP);
 }
 
 function expRampTo(param, value, ctx) {
+  if (!isFinite(value) || value <= 0) return;
   const v = Math.max(0.001, value);
   param.cancelScheduledValues(ctx.currentTime);
   param.setValueAtTime(Math.max(0.001, param.value), ctx.currentTime);
@@ -537,7 +539,7 @@ export class AudioEngine {
 
   // ─── UPDATE (called from render loop) ──────────────────────
   update(dt) {
-    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (!this._workletReady || !this.ctx || this.ctx.state !== 'running' || !this.analyser) return;
 
     this._lfoTime += dt;
     const state = getState();
