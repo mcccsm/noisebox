@@ -1,3 +1,5 @@
+import { GLRenderer, drawCanvas2D } from './gl-renderer.js';
+
 // ─── PALETTES ──────────────────────────────────────────────────
 const PALETTES = {
   mono:      (v) => [255, 255, 255, v],
@@ -36,14 +38,76 @@ const CHARS_BLOCK = ' ░▒▓█';
 const CHARS_TOPO  = ' ·-=~≈┄░▒▓';
 const CHARS_MATRIX = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789';
 
+const ALL_CHARS = (() => {
+  const s = new Set();
+  for (const str of [CHARS_DENSE, CHARS_BLOCK, CHARS_TOPO, CHARS_MATRIX, '→↗↑↖←↙↓↘·'])
+    for (const c of str) s.add(c);
+  return [...s];
+})();
+const CHAR_MAP = new Map(ALL_CHARS.map((c, i) => [c, i]));
+
 function charByIntensity(v, set) {
   const i = Math.floor((v / 255) * (set.length - 1));
   return set[Math.min(set.length - 1, Math.max(0, i))];
 }
 
+// ─── DETERMINISTIC HASH ────────────────────────────────────────
+function hash2d(x, y) {
+  let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function smoothNoise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hash2d(ix, iy), b = hash2d(ix + 1, iy);
+  const c = hash2d(ix, iy + 1), d = hash2d(ix + 1, iy + 1);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+function fbm(x, y, octaves) {
+  let val = 0, amp = 0.5, freq = 1;
+  for (let i = 0; i < octaves; i++) {
+    val += amp * smoothNoise(x * freq, y * freq);
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return val;
+}
+
+// ─── CELL BUFFER ───────────────────────────────────────────────
+class CellBuffer {
+  constructor(cols, rows) {
+    this.cols = cols;
+    this.rows = rows;
+    this.charData = new Uint8Array(cols * rows);
+    this.colorData = new Uint8ClampedArray(cols * rows * 4);
+  }
+  resize(cols, rows) {
+    if (this.cols === cols && this.rows === rows) return;
+    this.cols = cols; this.rows = rows;
+    this.charData = new Uint8Array(cols * rows);
+    this.colorData = new Uint8ClampedArray(cols * rows * 4);
+  }
+  clear() {
+    this.charData.fill(0);
+    this.colorData.fill(0);
+  }
+  set(x, y, char, r, g, b, a) {
+    const i = y * this.cols + x;
+    this.charData[i] = CHAR_MAP.get(char) || 0;
+    const ci = i * 4;
+    this.colorData[ci] = r;
+    this.colorData[ci + 1] = g;
+    this.colorData[ci + 2] = b;
+    this.colorData[ci + 3] = a * 255;
+  }
+}
+
 // ─── VISUAL MODES ──────────────────────────────────────────────
 
-function renderWaves(ctx, cols, rows, t, a, pal, cw, ch) {
+function renderWaves(cells, cols, rows, t, a, pal) {
   const { level, bass, mid } = a;
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
@@ -58,30 +122,28 @@ function renderWaves(ctx, cols, rows, t, a, pal, cw, ch) {
       const intensity = Math.max(0, Math.min(255, Math.floor((v + 0.8) / 1.6 * 255)));
       const c = charByIntensity(intensity, CHARS_DENSE);
       const [r, g, b, al] = pal(Math.floor(intensity * (0.3 + level * 0.7)));
-      ctx.fillStyle = `rgba(${r},${g},${b},${al / 255})`;
-      ctx.fillText(c, x * cw, y * ch + ch);
+      cells.set(x, y, c, r, g, b, al / 255);
     }
   }
 }
 
-function renderStatic(ctx, cols, rows, t, a, pal, cw, ch) {
+function renderStatic(cells, cols, rows, t, a, pal) {
   const { level, freqData } = a;
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const fi = (x * 7 + y * 13) % (freqData?.length || 1);
       const freq = freqData?.[fi] || 0;
-      let v = Math.random() * 180 + freq * 0.3;
+      let v = hash2d(x + 0.5, y + Math.floor(t * 3) * 7.7) * 180 + freq * 0.3;
       v *= (0.4 + level * 0.6);
       v = Math.min(255, v);
       const c = charByIntensity(v, CHARS_BLOCK);
-      const [r, g, b, al] = pal(Math.floor(v));
-      ctx.fillStyle = `rgba(${r},${g},${b},${(0.2 + (v / 255) * 0.6)})`;
-      ctx.fillText(c, x * cw, y * ch + ch);
+      const [r, g, b] = pal(Math.floor(v));
+      cells.set(x, y, c, r, g, b, 0.2 + (v / 255) * 0.6);
     }
   }
 }
 
-function renderTopology(ctx, cols, rows, t, a, pal, cw, ch) {
+function renderTopology(cells, cols, rows, t, a, pal) {
   const { level, bass, high } = a;
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
@@ -98,17 +160,16 @@ function renderTopology(ctx, cols, rows, t, a, pal, cw, ch) {
         c = CHARS_TOPO[Math.floor(Math.abs(h) * 2) % CHARS_TOPO.length];
         alpha = 0.7 + level * 0.3;
       } else {
-        c = Math.random() < 0.02 + level * 0.03 ? '·' : ' ';
+        c = hash2d(x * 7.3 + Math.floor(t * 2), y * 13.1) < 0.02 + level * 0.03 ? '·' : ' ';
         alpha = 0.15;
       }
       const [r, g, b] = pal(isLine ? 200 : 40);
-      ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
-      ctx.fillText(c, x * cw, y * ch + ch);
+      cells.set(x, y, c, r, g, b, alpha);
     }
   }
 }
 
-function renderFractal(ctx, cols, rows, t, a, pal, cw, ch) {
+function renderFractal(cells, cols, rows, t, a, pal) {
   const { level, bass, mid } = a;
   const cr = -0.7 + Math.sin(t * 0.1) * 0.15 * (bass + 0.5);
   const ci = 0.27015 + Math.cos(t * 0.13) * 0.1 * (mid + 0.3);
@@ -129,14 +190,13 @@ function renderFractal(ctx, cols, rows, t, a, pal, cw, ch) {
       const v = Math.floor((iter / maxIter) * 255);
       const c = charByIntensity(v, CHARS_DENSE);
       const [r, g, b] = pal(v);
-      ctx.fillStyle = `rgba(${r},${g},${b},${0.15 + (v / 255) * 0.75})`;
-      ctx.fillText(c, x * cw, y * ch + ch);
+      cells.set(x, y, c, r, g, b, 0.15 + (v / 255) * 0.75);
     }
   }
 }
 
-function renderSpectrum(ctx, cols, rows, t, a, pal, cw, ch) {
-  const { freqData, level } = a;
+function renderSpectrum(cells, cols, rows, t, a, pal) {
+  const { freqData } = a;
   const bins = freqData?.length || 1;
   for (let x = 0; x < cols; x++) {
     const binIdx = Math.floor((x / cols) * bins);
@@ -148,48 +208,43 @@ function renderSpectrum(ctx, cols, rows, t, a, pal, cw, ch) {
         const intensity = Math.floor((1 - ry / rows) * 255);
         const c = CHARS_BLOCK[Math.min(4, Math.floor(val * 5))];
         const [r, g, b] = pal(intensity);
-        ctx.fillStyle = `rgba(${r},${g},${b},${0.5 + val * 0.5})`;
-        ctx.fillText(c, x * cw, y * ch + ch);
+        cells.set(x, y, c, r, g, b, 0.5 + val * 0.5);
       }
     }
   }
 }
 
-function renderWaveform(ctx, cols, rows, t, a, pal, cw, ch) {
-  const { timeData, level } = a;
+function renderWaveform(cells, cols, rows, t, a, pal) {
+  const { timeData } = a;
   const len = timeData?.length || 1;
-  // Draw waveform as ASCII oscilloscope
   const midRow = Math.floor(rows / 2);
-  // Draw center line
+
+  // Center line (drawn first — waveform overwrites)
+  const [gr, gg, gb] = pal(30);
+  for (let x = 0; x < cols; x++) {
+    cells.set(x, midRow, '·', gr, gg, gb, 0.15);
+  }
+
   for (let x = 0; x < cols; x++) {
     const si = Math.floor((x / cols) * len);
-    const val = (timeData?.[si] || 128) / 128 - 1; // -1 to 1
+    const val = (timeData?.[si] || 128) / 128 - 1;
     const yPos = Math.floor(midRow - val * midRow * 0.9);
     const clampedY = Math.max(0, Math.min(rows - 1, yPos));
-    // Draw a few chars around the point for thickness
     for (let dy = -1; dy <= 1; dy++) {
       const drawY = clampedY + dy;
       if (drawY >= 0 && drawY < rows) {
         const dist = Math.abs(dy);
-        const chars = dist === 0 ? '█' : '░';
+        const ch = dist === 0 ? '█' : '░';
         const intensity = dist === 0 ? 255 : 100;
         const [r, g, b] = pal(intensity);
-        ctx.fillStyle = `rgba(${r},${g},${b},${dist === 0 ? 0.9 : 0.3})`;
-        ctx.fillText(chars, x * cw, drawY * ch + ch);
+        cells.set(x, drawY, ch, r, g, b, dist === 0 ? 0.9 : 0.3);
       }
     }
   }
-  // Grid lines
-  const [r, g, b] = pal(30);
-  ctx.fillStyle = `rgba(${r},${g},${b},0.15)`;
-  for (let x = 0; x < cols; x++) {
-    ctx.fillText('·', x * cw, midRow * ch + ch);
-  }
 }
 
-// Matrix rain state
 let matrixDrops = null;
-function renderMatrix(ctx, cols, rows, t, a, pal, cw, ch) {
+function renderMatrix(cells, cols, rows, t, a, pal) {
   const { level, bass } = a;
   if (!matrixDrops || matrixDrops.length !== cols) {
     matrixDrops = Array.from({ length: cols }, () => ({
@@ -199,7 +254,7 @@ function renderMatrix(ctx, cols, rows, t, a, pal, cw, ch) {
     }));
   }
 
-  const speedMult = 0.5 + level * 2 + bass * 2;
+  const speedMult = level > 0.003 ? (0.5 + level * 2 + bass * 2) : 0;
   for (let i = 0; i < matrixDrops.length; i++) {
     const d = matrixDrops[i];
     d.y += d.speed * speedMult * 0.06;
@@ -217,19 +272,16 @@ function renderMatrix(ctx, cols, rows, t, a, pal, cw, ch) {
       if (dist >= 0 && dist < d.length) {
         const fade = 1 - dist / d.length;
         const intensity = Math.floor(fade * 255);
-        const c = CHARS_MATRIX[Math.floor(Math.random() * CHARS_MATRIX.length)];
+        const c = CHARS_MATRIX[Math.floor(hash2d(x, y + Math.floor(d.y)) * CHARS_MATRIX.length)];
         const [r, g, b] = pal(intensity);
-        const alpha = fade * (0.4 + level * 0.6);
-        ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
-        ctx.fillText(c, x * cw, y * ch + ch);
+        cells.set(x, y, c, r, g, b, fade * (0.4 + level * 0.6));
       }
     }
   }
 }
 
-// Voronoi
-function renderVoronoi(ctx, cols, rows, t, a, pal, cw, ch) {
-  const { level, bass, mid, high } = a;
+function renderVoronoi(cells, cols, rows, t, a, pal) {
+  const { level } = a;
   const numPoints = 8 + Math.floor(level * 8);
   const points = [];
   for (let i = 0; i < numPoints; i++) {
@@ -241,11 +293,11 @@ function renderVoronoi(ctx, cols, rows, t, a, pal, cw, ch) {
 
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
-      let minDist = Infinity, secondDist = Infinity, closestIdx = 0;
+      let minDist = Infinity, secondDist = Infinity;
       for (let i = 0; i < points.length; i++) {
         const dx = x - points[i].x, dy = (y - points[i].y) * 2;
         const d = Math.sqrt(dx * dx + dy * dy);
-        if (d < minDist) { secondDist = minDist; minDist = d; closestIdx = i; }
+        if (d < minDist) { secondDist = minDist; minDist = d; }
         else if (d < secondDist) secondDist = d;
       }
       const edge = secondDist - minDist;
@@ -253,15 +305,13 @@ function renderVoronoi(ctx, cols, rows, t, a, pal, cw, ch) {
       const v = isEdge ? 255 : Math.max(0, 255 - minDist * 8);
       const c = charByIntensity(v, CHARS_DENSE);
       const [r, g, b] = pal(v);
-      ctx.fillStyle = `rgba(${r},${g},${b},${isEdge ? 0.9 : Math.max(0.05, v / 255 * 0.4)})`;
-      ctx.fillText(c, x * cw, y * ch + ch);
+      cells.set(x, y, c, r, g, b, isEdge ? 0.9 : Math.max(0.05, v / 255 * 0.4));
     }
   }
 }
 
-function renderLissajous(ctx, cols, rows, t, a, pal, cw, ch) {
-  const { level, bass, mid } = a;
-  // Clear grid
+function renderLissajous(cells, cols, rows, t, a, pal) {
+  const { bass, mid } = a;
   const grid = Array.from({ length: rows }, () => new Float32Array(cols));
   const freqX = 3 + bass * 2;
   const freqY = 2 + mid * 2;
@@ -287,62 +337,32 @@ function renderLissajous(ctx, cols, rows, t, a, pal, cw, ch) {
         const intensity = Math.floor(v * 255);
         const c = charByIntensity(intensity, CHARS_DENSE);
         const [r, g, b] = pal(intensity);
-        ctx.fillStyle = `rgba(${r},${g},${b},${v})`;
-        ctx.fillText(c, x * cw, y * ch + ch);
+        cells.set(x, y, c, r, g, b, v);
       }
     }
   }
 }
 
-// Simple hash for perlin-like noise
-function hash2d(x, y) {
-  let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return n - Math.floor(n);
-}
-
-function smoothNoise(x, y) {
-  const ix = Math.floor(x), iy = Math.floor(y);
-  const fx = x - ix, fy = y - iy;
-  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const a = hash2d(ix, iy), b = hash2d(ix + 1, iy);
-  const c = hash2d(ix, iy + 1), d = hash2d(ix + 1, iy + 1);
-  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
-}
-
-function fbm(x, y, octaves) {
-  let val = 0, amp = 0.5, freq = 1;
-  for (let i = 0; i < octaves; i++) {
-    val += amp * smoothNoise(x * freq, y * freq);
-    amp *= 0.5;
-    freq *= 2;
-  }
-  return val;
-}
-
-function renderPerlin(ctx, cols, rows, t, a, pal, cw, ch) {
-  const { level, bass, mid } = a;
+function renderPerlin(cells, cols, rows, t, a, pal) {
+  const { level, bass } = a;
   const scale = 0.05 + level * 0.02;
   const oct = 3 + Math.floor(bass * 3);
+  const angleChars = '→↗↑↖←↙↓↘';
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
-      // Flow field
       const angle = fbm(x * scale + t * 0.3, y * scale * 2 + t * 0.15, oct) * Math.PI * 4;
       const mag = fbm(x * scale * 1.5 + 100, y * scale * 3 + t * 0.2, oct);
       const v = Math.floor(mag * 255);
-      // Pick character based on angle
-      const angleChars = '→↗↑↖←↙↓↘';
       const ai = Math.floor(((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2) * angleChars.length);
       const c = mag > 0.35 + level * 0.1 ? angleChars[ai % angleChars.length] : charByIntensity(v * 0.5, CHARS_DENSE);
       const [r, g, b] = pal(v);
-      ctx.fillStyle = `rgba(${r},${g},${b},${0.1 + mag * 0.7})`;
-      ctx.fillText(c, x * cw, y * ch + ch);
+      cells.set(x, y, c, r, g, b, 0.1 + mag * 0.7);
     }
   }
 }
 
-// Conway's Game of Life (audio-reactive)
 let lifeGrid = null, lifeGenTimer = 0;
-function renderLife(ctx, cols, rows, t, a, pal, cw, ch) {
+function renderLife(cells, cols, rows, t, a, pal) {
   const { level, bass } = a;
   if (!lifeGrid || lifeGrid.length !== rows || lifeGrid[0]?.length !== cols) {
     lifeGrid = Array.from({ length: rows }, () =>
@@ -350,8 +370,7 @@ function renderLife(ctx, cols, rows, t, a, pal, cw, ch) {
     );
   }
 
-  // Step game at audio-reactive rate
-  lifeGenTimer += 0.02 + level * 0.15 + bass * 0.1;
+  lifeGenTimer += level > 0.003 ? (0.02 + level * 0.15 + bass * 0.1) : 0;
   if (lifeGenTimer >= 1) {
     lifeGenTimer = 0;
     const next = Array.from({ length: rows }, () => new Array(cols).fill(0));
@@ -367,19 +386,18 @@ function renderLife(ctx, cols, rows, t, a, pal, cw, ch) {
           }
         }
         const alive = lifeGrid[y][x];
-        // Audio affects birth/survival rules slightly
         const birthMin = bass > 0.5 ? 2 : 3;
         next[y][x] = alive
           ? (neighbors === 2 || neighbors === 3 ? 1 : 0)
           : (neighbors >= birthMin && neighbors <= 3 ? 1 : 0);
       }
     }
-    // Random injection based on audio level
     if (level > 0.3) {
       const inject = Math.floor(level * 20);
+      const seed = Math.floor(t * 10);
       for (let i = 0; i < inject; i++) {
-        const rx = Math.floor(Math.random() * cols);
-        const ry = Math.floor(Math.random() * rows);
+        const rx = Math.floor(hash2d(i + seed, 0.5) * cols);
+        const ry = Math.floor(hash2d(0.5, i + seed) * rows);
         next[ry][rx] = 1;
       }
     }
@@ -389,19 +407,17 @@ function renderLife(ctx, cols, rows, t, a, pal, cw, ch) {
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       if (lifeGrid[y][x]) {
-        const v = 150 + Math.floor(Math.random() * 105);
+        const v = 150 + Math.floor(hash2d(x, y + Math.floor(t)) * 105);
         const c = charByIntensity(v, CHARS_DENSE);
         const [r, g, b] = pal(v);
-        ctx.fillStyle = `rgba(${r},${g},${b},0.8)`;
-        ctx.fillText(c, x * cw, y * ch + ch);
+        cells.set(x, y, c, r, g, b, 0.8);
       }
     }
   }
 }
 
-function renderMandelbrot(ctx, cols, rows, t, a, pal, cw, ch) {
-  const { level, bass, mid } = a;
-  // Zoom into an interesting region over time
+function renderMandelbrot(cells, cols, rows, t, a, pal) {
+  const { level } = a;
   const zoomLevel = 2 + t * 0.05 * (1 + level);
   const zoom = Math.pow(0.97, zoomLevel);
   const targetX = -0.7435669 + Math.sin(t * 0.02) * 0.01 * zoom;
@@ -422,8 +438,7 @@ function renderMandelbrot(ctx, cols, rows, t, a, pal, cw, ch) {
       const v = Math.floor((iter / maxIter) * 255);
       const c = charByIntensity(v, CHARS_DENSE);
       const [r, g, b] = pal(v);
-      ctx.fillStyle = `rgba(${r},${g},${b},${0.1 + (v / 255) * 0.8})`;
-      ctx.fillText(c, x * cw, y * ch + ch);
+      cells.set(x, y, c, r, g, b, 0.1 + (v / 255) * 0.8);
     }
   }
 }
@@ -450,22 +465,36 @@ export const MODE_NAMES = Object.keys(MODES);
 export class VisualEngine {
   constructor(canvas, audioEngine) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
     this.audio = audioEngine;
     this.cols = 0;
     this.rows = 0;
     this.fontSize = 14;
     this.charW = 8;
     this.charH = 14;
-    this._startTime = 0;
     this._running = false;
     this._rafId = null;
+    this._vt = 0;      // visual time (only advances with audio)
+    this._lastTs = 0;
+
+    // Try WebGL first (can't get WebGL after requesting 2D on same canvas)
+    this._glr = new GLRenderer(canvas);
+    if (!this._glr.ok) {
+      this._glr = null;
+      this._ctx2d = canvas.getContext('2d');
+    }
+
+    this._cells = new CellBuffer(0, 0);
   }
 
   resize() {
     this.canvas.width = window.innerWidth;
     this.canvas.height = window.innerHeight;
     this._measure();
+    if (this._glr) {
+      this._glr.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      this._glr.atlas(this.fontSize, ALL_CHARS, this.charW, this.charH);
+    }
+    this._cells.resize(this.cols, this.rows);
   }
 
   _measure() {
@@ -478,11 +507,14 @@ export class VisualEngine {
   setFontSize(size) {
     this.fontSize = size;
     this._measure();
+    if (this._glr) {
+      this._glr.atlas(size, ALL_CHARS, this.charW, this.charH);
+    }
+    this._cells.resize(this.cols, this.rows);
   }
 
   start() {
     this._running = true;
-    this._startTime = performance.now();
     this.resize();
     window.addEventListener('resize', () => this.resize());
     this._loop(performance.now());
@@ -493,52 +525,70 @@ export class VisualEngine {
     if (this._rafId) cancelAnimationFrame(this._rafId);
   }
 
+  _clearScreen(bg) {
+    if (this._glr) {
+      const gl = this._glr.gl;
+      gl.clearColor(bg[0] / 255, bg[1] / 255, bg[2] / 255, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    } else if (this._ctx2d) {
+      this._ctx2d.fillStyle = `rgb(${bg[0]},${bg[1]},${bg[2]})`;
+      this._ctx2d.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+  }
+
   _loop(timestamp) {
     if (!this._running) return;
     this._rafId = requestAnimationFrame((ts) => this._loop(ts));
 
     const state = window.__noisebox_getState?.() || { visual: { mode: 'waves' } };
 
-    // Only render when audio is playing
     if (!state.playing) {
-      this.ctx.fillStyle = 'rgb(10,10,10)';
-      this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      this._clearScreen([10, 10, 10]);
+      this._lastTs = 0;
       return;
     }
 
-    const t = (timestamp - this._startTime) / 1000;
-    const dt = 1 / 60;
+    // Delta time
+    if (!this._lastTs) this._lastTs = timestamp;
+    const dt = Math.min((timestamp - this._lastTs) / 1000, 0.1);
+    this._lastTs = timestamp;
 
-    // Update audio engine
+    // Update audio analysis
     this.audio.update(dt);
 
-    // Get audio data for visual modes
+    // Sensitivity & level
+    const sens = state.visual.sensitivity ?? 1;
+    const rawLevel = this.audio.getLevel();
+
+    // Freeze visual time when silent
+    if (rawLevel > 0.003) this._vt += dt;
+    const t = this._vt;
+
+    // Audio data with sensitivity applied
     const audioData = {
       freqData: this.audio.getFreqData(),
       timeData: this.audio.getTimeData(),
-      level: this.audio.getLevel(),
-      bass: this.audio.getBand(0, 0.15),
-      mid: this.audio.getBand(0.15, 0.5),
-      high: this.audio.getBand(0.5, 1),
+      level: Math.min(1, rawLevel * sens),
+      bass: Math.min(1, this.audio.getBand(0, 0.15) * sens),
+      mid: Math.min(1, this.audio.getBand(0.15, 0.5) * sens),
+      high: Math.min(1, this.audio.getBand(0.5, 1) * sens),
       centroid: this.audio.getSpectralCentroid(),
     };
 
     const mode = state.visual.mode || 'waves';
-    const paletteName = MODE_PALETTES[mode] || 'mono';
-    const palette = PALETTES[paletteName] || PALETTES.mono;
+    const pal = PALETTES[MODE_PALETTES[mode] || 'mono'] || PALETTES.mono;
     const bg = MODE_BGS[mode] || [10, 10, 10];
 
-    // Clear
-    this.ctx.fillStyle = `rgb(${bg[0]},${bg[1]},${bg[2]})`;
-    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    // Fill cell buffer
+    this._cells.clear();
+    const renderFn = MODES[mode];
+    if (renderFn) renderFn(this._cells, this.cols, this.rows, t, audioData, pal);
 
     // Render
-    this.ctx.font = `${this.fontSize}px 'Courier New', monospace`;
-    this.ctx.textBaseline = 'bottom';
-
-    const renderFn = MODES[mode];
-    if (renderFn) {
-      renderFn(this.ctx, this.cols, this.rows, t, audioData, palette, this.charW, this.charH);
+    if (this._glr) {
+      this._glr.draw(this._cells.charData, this._cells.colorData, this.cols, this.rows, bg, this.canvas.width, this.canvas.height);
+    } else {
+      drawCanvas2D(this._ctx2d, this._cells.charData, this._cells.colorData, this.cols, this.rows, bg, this.fontSize, this.charW, this.charH, ALL_CHARS);
     }
   }
 }

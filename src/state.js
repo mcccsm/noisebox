@@ -72,6 +72,7 @@ export function initState() {
     visual: {
       mode: 'waves',
       fontSize: 14,
+      sensitivity: 1,
       mapping: {},
     },
 

@@ -95,6 +95,8 @@ const TIPS = {
   lfo_rate: 'Speed of modulation — how fast parameters change',
   lfo_depth: 'Intensity of modulation — how much parameters are affected',
 
+  sensitivity: 'How strongly audio affects the visuals — higher = more reactive',
+
   // Sections
   sources: 'Audio generators — noise types, oscillators, or mic input. Click to edit parameters.',
   effects: 'Signal processing chain — audio flows through these in order. Click to edit.',
@@ -313,6 +315,10 @@ export class UI {
         setState(s => ({ visual: { ...s.visual, fontSize: v } }));
         this.visual.setFontSize(v);
       }, tip('fontSize')),
+      slider('Sensitivity', state.visual.sensitivity ?? 1, 0.1, 5, 0.1, (v) => {
+        track('sensitivity', { value: v });
+        setState(s => ({ visual: { ...s.visual, sensitivity: v } }));
+      }, tip('sensitivity')),
       selectInput('Visual', MODE_NAMES, state.visual.mode, (v) => {
         track('visual-mode', { mode: v });
         setState(s => ({ visual: { ...s.visual, mode: v } }));
