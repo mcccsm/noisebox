@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BROWN NOISE</title>
+<script defer src="https://stats.rapidamente.online/script.js" data-website-id="458e4cc0-6d77-4f99-aba1-ed41cf0c4645"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a0a; }
@@ -82,12 +83,67 @@
     z-index: 5;
     transition: opacity 0.3s;
   }
+
+  #toolbar {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 16px;
+    z-index: 10;
+    transition: opacity 0.4s, transform 0.4s cubic-bezier(0.4,0,0.2,1);
+  }
+  #toolbar.hidden {
+    opacity: 0;
+    transform: translateY(-100%);
+    pointer-events: none;
+  }
+
+  .tb-btn {
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    background: rgba(255,255,255,0.08);
+    color: rgba(255,255,255,0.6);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 4px;
+    padding: 6px 14px;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    white-space: nowrap;
+  }
+  .tb-btn:hover {
+    background: rgba(255,255,255,0.15);
+    color: rgba(255,255,255,0.9);
+  }
+  .tb-btn.active {
+    background: rgba(255,255,255,0.18);
+    color: #fff;
+    border-color: rgba(255,255,255,0.25);
+  }
+
+  .tb-sep {
+    width: 1px;
+    height: 20px;
+    background: rgba(255,255,255,0.1);
+    margin: 0 4px;
+  }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+
+<div id="toolbar">
+  <button class="tb-btn" id="btn-play">&#9654; Play</button>
+  <div class="tb-sep"></div>
+  <button class="tb-btn" id="btn-mode">Visual: WAVES</button>
+  <div class="tb-sep"></div>
+  <button class="tb-btn" id="btn-sliders">Sliders</button>
+</div>
+
 <div id="mode-label"></div>
-<div id="hint">CLICK TO START &mdash; [H] controls &middot; [V] visual &middot; [SPACE] pause</div>
+<div id="hint">CLICK TO START &mdash; [H] hide/show UI</div>
 
 <div id="controls">
   <div class="controls-grid">
@@ -436,6 +492,10 @@ requestAnimationFrame(render);
 // ─── CONTROLS ────────────────────────────────────────────────
 const controlsEl = document.getElementById('controls');
 const hintEl = document.getElementById('hint');
+const toolbar = document.getElementById('toolbar');
+const btnPlay = document.getElementById('btn-play');
+const btnMode = document.getElementById('btn-mode');
+const btnSliders = document.getElementById('btn-sliders');
 
 // Slider bindings
 document.getElementById('vol').addEventListener('input', e => {
@@ -464,50 +524,78 @@ document.getElementById('filter-q').addEventListener('input', e => {
   state.filterQ = parseFloat(e.target.value);
 });
 
-// Click to start
-document.addEventListener('click', (e) => {
-  if (e.target.closest('#controls')) return;
+// ─── ACTIONS ─────────────────────────────────────────────────
+function ensureAudio() {
   if (!audioCtx) {
     initAudio();
     state.playing = true;
     hintEl.style.opacity = '0';
-    return;
+    updatePlayBtn();
+    return true;
   }
-  // Toggle play/pause on click too
-  togglePlay();
-});
+  return false;
+}
 
 function togglePlay() {
-  if (!audioCtx) return;
+  if (ensureAudio()) return;
   state.playing = !state.playing;
   if (state.playing) {
     audioCtx.resume();
   } else {
     audioCtx.suspend();
   }
+  updatePlayBtn();
 }
 
-// Keyboard
+function updatePlayBtn() {
+  if (state.playing) {
+    btnPlay.innerHTML = '&#9646;&#9646; Pause';
+    btnPlay.classList.add('active');
+  } else {
+    btnPlay.innerHTML = '&#9654; Play';
+    btnPlay.classList.remove('active');
+  }
+}
+
+function cycleMode() {
+  state.modeIndex = (state.modeIndex + 1) % MODES.length;
+  btnMode.textContent = 'Visual: ' + MODES[state.modeIndex].toUpperCase();
+}
+
+function toggleSliders() {
+  state.controlsVisible = !state.controlsVisible;
+  controlsEl.classList.toggle('visible', state.controlsVisible);
+  btnSliders.classList.toggle('active', state.controlsVisible);
+}
+
+let uiVisible = true;
+function toggleUI() {
+  uiVisible = !uiVisible;
+  toolbar.classList.toggle('hidden', !uiVisible);
+  if (!uiVisible) {
+    controlsEl.classList.remove('visible');
+    state.controlsVisible = false;
+    btnSliders.classList.remove('active');
+  }
+  hintEl.style.opacity = '0';
+}
+
+// ─── BUTTON EVENTS ───────────────────────────────────────────
+btnPlay.addEventListener('click', togglePlay);
+btnMode.addEventListener('click', cycleMode);
+btnSliders.addEventListener('click', toggleSliders);
+
+// ─── KEYBOARD (H to hide/show all UI) ───────────────────────
 document.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault();
-    if (!audioCtx) {
-      initAudio();
-      state.playing = true;
-      hintEl.style.opacity = '0';
-    } else {
-      togglePlay();
-    }
+    togglePlay();
   }
-
   if (e.code === 'KeyH') {
-    state.controlsVisible = !state.controlsVisible;
-    controlsEl.classList.toggle('visible', state.controlsVisible);
-    if (state.controlsVisible) hintEl.style.opacity = '0';
+    toggleUI();
   }
-
   if (e.code === 'KeyV') {
-    state.modeIndex = (state.modeIndex + 1) % MODES.length;
+    cycleMode();
   }
 });
 </script>
