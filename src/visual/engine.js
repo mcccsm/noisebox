@@ -448,12 +448,15 @@ function renderMandelbrot(cells, cols, rows, t, a, pal) {
 function makeReactivePal(basePal, audio, react) {
   if (react < 0.01) return basePal;
   const { bass, mid, high, level } = audio;
-  // Audio-driven tint: bass→warm red-orange, mid→green, high→cool blue
-  const tR = 220 * bass + 60 * mid;
-  const tG = 50 * bass + 200 * mid + 80 * high;
-  const tB = 30 * bass + 60 * mid + 240 * high;
-  // Lerp strength: react sets max, level modulates it
-  const blend = Math.min(0.65, react * 0.35 * (0.3 + level));
+  // Normalize bands so the dominant one = 1 (keeps tint vivid regardless of volume)
+  const peak = Math.max(bass, mid, high, 0.001);
+  const nB = bass / peak, nM = mid / peak, nH = high / peak;
+  // Tint: bass→warm orange, mid→green, high→cool blue
+  const tR = 240 * nB + 60 * nM + 20 * nH;
+  const tG = 60 * nB + 220 * nM + 100 * nH;
+  const tB = 20 * nB + 60 * nM + 250 * nH;
+  // Blend strength: react controls max, level adds dynamics
+  const blend = Math.min(0.7, react * (0.25 + level * 0.15));
   return (v) => {
     const [r, g, b, a] = basePal(v);
     return [
