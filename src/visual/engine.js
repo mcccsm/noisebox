@@ -443,6 +443,28 @@ function renderMandelbrot(cells, cols, rows, t, a, pal) {
   }
 }
 
+// ─── AUDIO-REACTIVE PALETTE WRAPPER ────────────────────────────
+
+function makeReactivePal(basePal, audio, react) {
+  if (react < 0.01) return basePal;
+  const { bass, mid, high, level } = audio;
+  return (v) => {
+    const [r, g, b, a] = basePal(v);
+    // bass → warmth (push red), high → coolness (push blue), mid → green tint
+    const shift = react * 80;
+    const nr = Math.min(255, Math.max(0, r + bass * shift - high * shift * 0.4));
+    const ng = Math.min(255, Math.max(0, g + mid * shift * 0.5 - bass * shift * 0.2));
+    const nb = Math.min(255, Math.max(0, b + high * shift - bass * shift * 0.3));
+    // level boosts saturation by pulling channels apart
+    const avg = (nr + ng + nb) / 3;
+    const sat = 1 + level * react * 0.6;
+    const sr = Math.min(255, Math.max(0, avg + (nr - avg) * sat));
+    const sg = Math.min(255, Math.max(0, avg + (ng - avg) * sat));
+    const sb = Math.min(255, Math.max(0, avg + (nb - avg) * sat));
+    return [sr, sg, sb, a];
+  };
+}
+
 // ─── MODE REGISTRY ─────────────────────────────────────────────
 const MODES = {
   waves: renderWaves,
@@ -576,7 +598,8 @@ export class VisualEngine {
     };
 
     const mode = state.visual.mode || 'waves';
-    const pal = PALETTES[MODE_PALETTES[mode] || 'mono'] || PALETTES.mono;
+    const basePal = PALETTES[MODE_PALETTES[mode] || 'mono'] || PALETTES.mono;
+    const pal = makeReactivePal(basePal, audioData, state.visual.colorReact ?? 0);
     const bg = MODE_BGS[mode] || [10, 10, 10];
 
     // Fill cell buffer

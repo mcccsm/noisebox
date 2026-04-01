@@ -73,6 +73,7 @@ export function initState() {
       mode: 'waves',
       fontSize: 14,
       sensitivity: 1,
+      colorReact: 0,
       mapping: {},
     },
 

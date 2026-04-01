@@ -96,6 +96,7 @@ const TIPS = {
   lfo_depth: 'Intensity of modulation — how much parameters are affected',
 
   sensitivity: 'How strongly audio affects the visuals — higher = more reactive',
+  colorReact: 'Audio-reactive color shifting — bass adds warmth, highs add coolness',
 
   // Sections
   sources: 'Audio generators — noise types, oscillators, or mic input. Click to edit parameters.',
@@ -319,6 +320,10 @@ export class UI {
         track('sensitivity', { value: v });
         setState(s => ({ visual: { ...s.visual, sensitivity: v } }));
       }, tip('sensitivity')),
+      slider('Color React', state.visual.colorReact ?? 0, 0, 2, 0.1, (v) => {
+        track('color-react', { value: v });
+        setState(s => ({ visual: { ...s.visual, colorReact: v } }));
+      }, tip('colorReact')),
       selectInput('Visual', MODE_NAMES, state.visual.mode, (v) => {
         track('visual-mode', { mode: v });
         setState(s => ({ visual: { ...s.visual, mode: v } }));
