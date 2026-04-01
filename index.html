@@ -213,33 +213,84 @@ window.addEventListener('resize', resize);
 resize();
 
 // ─── AUDIO ENGINE ────────────────────────────────────────────
-let audioCtx, noiseNode, gainNode, analyser, filters = [], lfoPhases = [];
+let audioCtx, noiseNode, gainNode, analyser, dcBlocker, filters = [], lfoPhases = [];
 const FFT_SIZE = 256;
 let freqData, timeData;
 
-function initAudio() {
+// Box-Muller transform for Gaussian white noise (proper Brownian motion)
+function gaussianRandom() {
+  let u, v, s;
+  do {
+    u = Math.random() * 2 - 1;
+    v = Math.random() * 2 - 1;
+    s = u * u + v * v;
+  } while (s >= 1 || s === 0);
+  return u * Math.sqrt(-2 * Math.log(s) / s);
+}
+
+async function initAudio() {
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
-  // Brown noise via AudioWorklet fallback: ScriptProcessor
-  const bufSize = 4096;
-  noiseNode = audioCtx.createScriptProcessor(bufSize, 0, 1);
-  let lastSample = 0;
+  // Brown noise via AudioWorklet for sample-accurate processing
+  const workletCode = `
+    class BrownNoiseProcessor extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.lastSample = 0;
+        // Box-Muller state
+        this.hasSpare = false;
+        this.spare = 0;
+      }
 
-  noiseNode.onaudioprocess = (e) => {
-    const output = e.outputBuffer.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) {
-      const white = Math.random() * 2 - 1;
-      // Integration step for brown noise (1/f²)
-      lastSample += white * 0.02;
-      // Soft clamp to prevent drift
-      lastSample = Math.max(-1, Math.min(1, lastSample * 0.998));
-      output[i] = lastSample;
+      gaussian() {
+        if (this.hasSpare) {
+          this.hasSpare = false;
+          return this.spare;
+        }
+        let u, v, s;
+        do {
+          u = Math.random() * 2 - 1;
+          v = Math.random() * 2 - 1;
+          s = u * u + v * v;
+        } while (s >= 1 || s === 0);
+        const mul = Math.sqrt(-2 * Math.log(s) / s);
+        this.spare = v * mul;
+        this.hasSpare = true;
+        return u * mul;
+      }
+
+      process(inputs, outputs) {
+        const output = outputs[0][0];
+        for (let i = 0; i < output.length; i++) {
+          // Integrate Gaussian white noise for true 1/f² spectrum
+          this.lastSample += this.gaussian() * 0.005;
+          // Leaky integrator (high-pass at ~2Hz) to prevent DC drift
+          // without coloring the audible spectrum
+          this.lastSample *= 0.99998;
+          output[i] = this.lastSample;
+        }
+        return true;
+      }
     }
-  };
+    registerProcessor('brown-noise', BrownNoiseProcessor);
+  `;
 
-  // Gain
+  const blob = new Blob([workletCode], { type: 'application/javascript' });
+  const url = URL.createObjectURL(blob);
+  await audioCtx.audioWorklet.addModule(url);
+  URL.revokeObjectURL(url);
+
+  noiseNode = new AudioWorkletNode(audioCtx, 'brown-noise');
+
+  // DC-blocking filter: high-pass at 20Hz to remove sub-audible drift
+  dcBlocker = audioCtx.createBiquadFilter();
+  dcBlocker.type = 'highpass';
+  dcBlocker.frequency.value = 20;
+  dcBlocker.Q.value = 0.707; // Butterworth
+
+  // Gain with smooth ramping
   gainNode = audioCtx.createGain();
-  gainNode.gain.value = state.volume;
+  gainNode.gain.setValueAtTime(state.volume, audioCtx.currentTime);
 
   // Analyser
   analyser = audioCtx.createAnalyser();
@@ -254,20 +305,26 @@ function initAudio() {
 }
 
 function rebuildFilters() {
-  // Disconnect old
-  filters.forEach(f => f.disconnect());
+  // Disconnect old chain
+  try { noiseNode.disconnect(); } catch(e) {}
+  try { dcBlocker.disconnect(); } catch(e) {}
+  filters.forEach(f => { try { f.disconnect(); } catch(e) {} });
+  try { gainNode.disconnect(); } catch(e) {}
   filters = [];
   lfoPhases = [];
 
-  // noise → filters → gain → analyser
-  let prev = noiseNode;
+  // Chain: noise → dcBlocker → [bell filters] → gain → analyser
+  noiseNode.connect(dcBlocker);
+  let prev = dcBlocker;
 
+  const t = audioCtx.currentTime;
   for (let i = 0; i < state.numFilters; i++) {
     const f = audioCtx.createBiquadFilter();
     f.type = 'peaking';
-    f.frequency.value = 200 + Math.random() * 2000;
-    f.Q.value = state.filterQ;
-    f.gain.value = state.eqGain;
+    // Smooth initial values
+    f.frequency.setValueAtTime(200 + Math.random() * 2000, t);
+    f.Q.setValueAtTime(state.filterQ, t);
+    f.gain.setValueAtTime(state.eqGain, t);
     prev.connect(f);
     prev = f;
     filters.push(f);
@@ -278,16 +335,21 @@ function rebuildFilters() {
   gainNode.connect(analyser);
 }
 
+// Ramp time for parameter changes (prevents zipper noise)
+const RAMP = 0.05;
+
 function updateLFOs(t) {
+  const now = audioCtx.currentTime;
   for (let i = 0; i < filters.length; i++) {
     // Each LFO has its own phase and slightly different speed
     const speedMult = 0.6 + (i / filters.length) * 0.8;
     const phase = lfoPhases[i] + t * state.lfoSpeed * speedMult;
-    // Map sin to frequency range: 80Hz – (80 + lfoRange)Hz
-    const freq = 80 + (Math.sin(phase) * 0.5 + 0.5) * state.lfoRange;
-    filters[i].frequency.value = freq;
-    filters[i].Q.value = state.filterQ;
-    filters[i].gain.value = state.eqGain;
+    // Map sin to frequency range: 20Hz – (20 + lfoRange)Hz
+    const freq = 20 + (Math.sin(phase) * 0.5 + 0.5) * state.lfoRange;
+    // Use exponential ramp for frequency (perceptually linear)
+    filters[i].frequency.exponentialRampToValueAtTime(Math.max(20, freq), now + RAMP);
+    filters[i].Q.linearRampToValueAtTime(state.filterQ, now + RAMP);
+    filters[i].gain.linearRampToValueAtTime(state.eqGain, now + RAMP);
   }
 }
 
@@ -500,7 +562,7 @@ const btnSliders = document.getElementById('btn-sliders');
 // Slider bindings
 document.getElementById('vol').addEventListener('input', e => {
   state.volume = parseFloat(e.target.value);
-  if (gainNode) gainNode.gain.value = state.volume;
+  if (gainNode) gainNode.gain.linearRampToValueAtTime(state.volume, audioCtx.currentTime + RAMP);
 });
 
 document.getElementById('filters').addEventListener('input', e => {
@@ -525,9 +587,13 @@ document.getElementById('filter-q').addEventListener('input', e => {
 });
 
 // ─── ACTIONS ─────────────────────────────────────────────────
-function ensureAudio() {
+let audioInitializing = false;
+async function ensureAudio() {
+  if (audioInitializing) return true;
   if (!audioCtx) {
-    initAudio();
+    audioInitializing = true;
+    await initAudio();
+    audioInitializing = false;
     state.playing = true;
     hintEl.style.opacity = '0';
     updatePlayBtn();
@@ -536,8 +602,8 @@ function ensureAudio() {
   return false;
 }
 
-function togglePlay() {
-  if (ensureAudio()) return;
+async function togglePlay() {
+  if (await ensureAudio()) return;
   state.playing = !state.playing;
   if (state.playing) {
     audioCtx.resume();
