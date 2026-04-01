@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://noisebox.rapidamente.online/sitemap.xml

@@ -3,12 +3,55 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NOISEBOX</title>
-<link rel="icon" href="data:,">
+<title>NOISEBOX — Brown Noise, White Noise & Ambient Sound Generator with ASCII Visuals</title>
+<meta name="description" content="Free online noise generator with brown, white, pink, blue, violet noise, binaural beats, parametric EQ, reverb, delay and real-time ASCII art visuals. Ideal for focus, sleep, meditation and relaxation.">
+<meta name="keywords" content="brown noise, white noise, pink noise, noise generator, ambient sound, binaural beats, sleep sounds, focus music, sound machine, ASCII art, audio visualizer, relaxation, meditation, ASMR, lo-fi, parametric EQ, reverb, sound design">
+<meta name="author" content="NOISEBOX">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="canonical" href="https://noisebox.rapidamente.online/">
+
+<!-- Favicon -->
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/favicon.svg">
+
+<!-- Open Graph -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="NOISEBOX — Noise Generator + ASCII Visuals">
+<meta property="og:description" content="Free browser-based noise synthesizer with brown, white, pink noise, binaural beats, effects chain and reactive ASCII art. No install, no signup.">
+<meta property="og:url" content="https://noisebox.rapidamente.online/">
+<meta property="og:site_name" content="NOISEBOX">
+<meta property="og:image" content="https://noisebox.rapidamente.online/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+
+<!-- Twitter Card -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="NOISEBOX — Noise Generator + ASCII Visuals">
+<meta name="twitter:description" content="Brown noise, white noise, pink noise, binaural beats with parametric EQ, reverb, delay and real-time ASCII art visuals. Free, no signup.">
+<meta name="twitter:image" content="https://noisebox.rapidamente.online/og.png">
+
+<!-- Structured Data -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "NOISEBOX",
+  "url": "https://noisebox.rapidamente.online/",
+  "description": "Free online noise generator with brown, white, pink, blue, violet noise, binaural beats, effects chain and real-time ASCII art visuals for focus, sleep and meditation.",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Any",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "browserRequirements": "Requires a modern browser with Web Audio API support",
+  "featureList": ["Brown noise", "White noise", "Pink noise", "Blue noise", "Violet noise", "Binaural beats", "Parametric EQ", "Reverb", "Delay", "Compressor", "Distortion", "Chorus", "Bitcrusher", "LFO modulation", "ASCII art visuals", "Shareable presets", "Microphone input"]
+}
+</script>
+
 <script defer src="https://stats.rapidamente.online/script.js" data-website-id="458e4cc0-6d77-4f99-aba1-ed41cf0c4645"></script>
 </head>
 <body>
-<canvas id="c"></canvas>
+<canvas id="c" aria-label="Real-time ASCII art audio visualizer"></canvas>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>
