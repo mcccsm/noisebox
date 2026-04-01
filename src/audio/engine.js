@@ -282,7 +282,7 @@ export class AudioEngine {
 
     // Determine chain input point
     // sources → first effect → ... → last effect → masterGain
-    const effectChain = state.effects.map(fx => this.effectNodes.get(fx.id)).filter(Boolean);
+    const effectChain = state.effects.filter(fx => fx.enabled).map(fx => this.effectNodes.get(fx.id)).filter(Boolean);
 
     // Disconnect all source outputs
     this.sourceNodes.forEach(n => {
@@ -659,6 +659,21 @@ export class AudioEngine {
       }
       default: return Math.sin(phase);
     }
+  }
+
+  // ─── ROUTING UPDATE (lightweight, no rebuild) ──────────────
+  updateRouting() {
+    if (!this._workletReady) return;
+    const state = getState();
+    const hasSolo = state.sources.some(s => s.solo);
+    for (const src of state.sources) {
+      const n = this.sourceNodes.get(src.id);
+      if (!n) continue;
+      const audible = src.mute ? false : (hasSolo ? src.solo : true);
+      rampTo(n.gain.gain, audible ? src.volume : 0, this.ctx);
+    }
+    // Rewire effect chain to respect enabled flags
+    this._reconnect();
   }
 
   // ─── PARAM UPDATES (called from UI) ────────────────────────

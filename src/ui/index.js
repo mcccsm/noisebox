@@ -261,6 +261,12 @@ export class UI {
     // Save preset
     const saveBtn = el('button', { className: 'tb-btn', title: 'Save current setup to browser storage', onClick: () => this._savePreset() }, '\u2B73 Save');
 
+    // Delete preset (only if user presets exist)
+    let delPresetBtn = null;
+    if (userPresets.length > 0) {
+      delPresetBtn = el('button', { className: 'tb-btn', title: 'Delete a saved preset', onClick: () => this._deletePreset() }, '\u2715 Del');
+    }
+
     // Share URL
     const shareBtn = el('button', { className: 'tb-btn', title: 'Copy a shareable link with your current setup', onClick: () => this._shareURL() }, '\u2197 Share');
 
@@ -273,8 +279,9 @@ export class UI {
       el('div', { className: 'tb-sep' }),
       sideBtn,
       saveBtn,
-      shareBtn,
     );
+    if (delPresetBtn) this.toolbarEl.appendChild(delPresetBtn);
+    this.toolbarEl.append(shareBtn);
   }
 
   _createSidebar() {
@@ -542,6 +549,29 @@ export class UI {
     const grid = el('div', { className: 'panel-grid' });
     grid.appendChild(el('div', { className: 'panel-title', title: tip(fx.type) }, `EFFECT: ${fx.type.toUpperCase()}`));
 
+    const effectTooltips = {};
+    EFFECT_TYPES.forEach(t => { effectTooltips[t] = tip(t); });
+    grid.appendChild(selectInput('Type', EFFECT_TYPES, fx.type, (v) => {
+      track('change-effect-type', { from: fx.type, to: v });
+      const defaults = {
+        eq: { bands: [{ frequency: 1000, Q: 1, gain: 0, type: 'peaking' }] },
+        reverb: { decay: 3, dampening: 3000, wet: 0.5 },
+        delay: { time: 0.3, feedback: 0.3, filterFreq: 5000, wet: 0.4, pingPong: false },
+        compressor: { threshold: -24, ratio: 4, attack: 0.003, release: 0.25, knee: 6 },
+        distortion: { amount: 0.3, curve: 'soft', wet: 0.5 },
+        chorus: { rate: 0.3, depth: 0.005, delayTime: 0.015, wet: 0.5 },
+        bitcrusher: { bits: 8, reduction: 1, wet: 0.5 },
+      };
+      setState(s => {
+        const effects = [...s.effects];
+        effects[idx] = { ...effects[idx], type: v, params: defaults[v] };
+        return { effects };
+      });
+      this.audio.rebuild();
+      this._renderSidebar();
+      this._renderPanel();
+    }, effectTooltips));
+
     switch (fx.type) {
       case 'eq':
         (fx.params.bands || []).forEach((band, bi) => {
@@ -747,7 +777,7 @@ export class UI {
       sources[idx] = { ...sources[idx], [prop]: !sources[idx][prop] };
       return { sources };
     });
-    this.audio.rebuild();
+    this.audio.updateRouting();
     this._renderSidebar();
   }
 
@@ -780,7 +810,7 @@ export class UI {
       effects[idx] = { ...effects[idx], enabled: !effects[idx].enabled };
       return { effects };
     });
-    this.audio.rebuild();
+    this.audio.updateRouting();
     this._renderSidebar();
   }
 
@@ -796,8 +826,12 @@ export class UI {
     this._renderSidebar();
   }
 
-  _addEffect() {
-    const type = 'eq';
+  _addEffect(type = null) {
+    if (!type) {
+      // Show inline picker
+      this._showEffectPicker();
+      return;
+    }
     const defaults = {
       eq: { bands: [{ frequency: 1000, Q: 1, gain: 0, type: 'peaking' }] },
       reverb: { decay: 3, dampening: 3000, wet: 0.5 },
@@ -813,6 +847,25 @@ export class UI {
     track('add-effect', { type });
     this.audio.rebuild();
     this._renderSidebar();
+  }
+
+  _showEffectPicker() {
+    const sel = el('select', { className: 'rack-add-btn', style: 'width:100%;margin-top:5px' });
+    sel.appendChild(el('option', { value: '' }, '-- Choose Effect --'));
+    const effectTooltips = {};
+    EFFECT_TYPES.forEach(t => {
+      const o = el('option', { value: t }, t.toUpperCase());
+      effectTooltips[t] = tip(t);
+      o.title = tip(t);
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', () => {
+      if (sel.value) this._addEffect(sel.value);
+    });
+    // Replace the add button temporarily
+    const section = this.sidebarEl.querySelectorAll('.section-body')[1];
+    if (section) section.appendChild(sel);
+    sel.focus();
   }
 
   _updateEffectParams(idx, paramUpdates) {
@@ -938,6 +991,20 @@ export class UI {
     });
     track('save-preset', { name });
     this._renderToolbar();
+  }
+
+  _deletePreset() {
+    const presets = loadUserPresets();
+    if (presets.length === 0) return;
+    const names = presets.map((p, i) => `${i + 1}. ${p.name}`).join('\n');
+    const input = prompt(`Delete which preset?\n${names}\n\nEnter number:`);
+    if (!input) return;
+    const idx = parseInt(input) - 1;
+    if (idx >= 0 && idx < presets.length) {
+      track('delete-preset', { name: presets[idx].name });
+      deleteUserPreset(idx);
+      this._renderToolbar();
+    }
   }
 
   _shareURL() {
