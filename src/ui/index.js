@@ -124,7 +124,7 @@ function tip(key) {
 }
 
 function track(event, data) {
-  if (typeof umami !== 'undefined') umami.track(event, data);
+  window.rybbit?.event(event, data);
 }
 
 function el(tag, attrs = {}, children = []) {
